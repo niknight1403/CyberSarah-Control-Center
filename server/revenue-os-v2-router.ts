@@ -9,6 +9,15 @@ import {
 const personaId=z.enum(["nova","mira","juno","lina","kaya","zara"]);
 const attributionPersonaId=z.union([personaId,z.literal("automationsklar-editorial")]);
 export const revenueOsV2Router=router({
+  missionBuilder: adminProcedure.input(z.object({
+    goal:z.string().trim().min(5).max(500),
+    audience:z.string().trim().min(2).max(500),
+    offer:z.string().trim().min(2).max(300),
+  })).mutation(({input})=>createOneClickBusiness({
+    idea:input.offer,
+    audience:input.audience,
+    goal:input.goal,
+  })),
   overview: adminProcedure.query(revenueOsV2Overview),
   throughput: adminProcedure.query(revenueThroughputOverview),
   command: adminProcedure.input(z.object({command:z.string().trim().min(4).max(600),dedupeKey:z.string().trim().min(4).max(180).optional()})).mutation(({input})=>runRevenueMission(input)),
