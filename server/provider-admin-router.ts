@@ -20,6 +20,11 @@ import {
   stageStandbyKey,
 } from "./provider-admin";
 import { providerAdminMeta, type ProviderAdminId } from "../lib/provider-admin-logic";
+import {
+  isFreeManagedSource,
+  managedLlmEnvFromProcess,
+  resolveManagedLlmEndpoints,
+} from "../lib/managed-llm-fallback-logic";
 
 export const providerAdminIdSchema = z.enum([
   "openai",
@@ -37,6 +42,39 @@ export const providerAdminIdSchema = z.enum([
 export const providerAdminRouter = router({
   /** Provider-Matrix: Status, maskierte Keys, Ablauf, Fallback-Rang. */
   list: adminProcedure.query(() => getProviderMatrix()),
+
+  /**
+   * Tokenfreie Laufzeit-Sicht der wirklich konfigurierten Routenkette.
+   * Sie zeigt niemals URLs, Schlüssel oder Header und behauptet keine
+   * erfolgreiche Provider-Antwort ohne einen separaten Health-Check.
+   */
+  routing: adminProcedure.query(() => {
+    const routes = resolveManagedLlmEndpoints(managedLlmEnvFromProcess(process.env));
+    return {
+      llm: {
+        routeCount: routes.length,
+        freeOnly: routes.length > 0 && routes.every((route) => isFreeManagedSource(route.source)),
+        paidFallbackEnabled: process.env.AI_ALLOW_PAID_LLM_FALLBACK?.trim().toLowerCase() === "true",
+        routes: routes.map((route, index) => ({
+          rank: index + 1,
+          source: route.source,
+          costTier: isFreeManagedSource(route.source) ? ("free-or-local" as const) : ("paid" as const),
+          health: "not_checked" as const,
+        })),
+      },
+      mcp: {
+        remoteConfigured: Boolean(process.env.MCP_SERVER_URL?.trim()),
+        liveExecutionEnabled: process.env.MCP_LIVE_EXECUTION === "1",
+        health: "not_checked" as const,
+      },
+      tts: {
+        edgeAvailable: true,
+        elevenLabsConfigured: Boolean(process.env.ELEVENLABS_API_KEY?.trim()),
+        health: "not_checked" as const,
+      },
+      note: "Konfiguriert ist nicht gleich live verifiziert. Nutze healthCheckAll bzw. die MCP-Discovery vor produktiven Aktionen.",
+    };
+  }),
 
   /** Einzelnen Provider per offiziellem, kostenlosem Endpunkt pruefen. */
   healthCheck: adminProcedure
