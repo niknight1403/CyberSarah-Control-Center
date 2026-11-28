@@ -45,7 +45,7 @@ import { digistore24Router } from "./digistore24";
 import { apiKeysRouter } from "./api-keys-router";
 import { trendRevenueRouter } from "./trend-revenue-bridge";
 import { pillarsRouter } from "./pillars-router";
-import { haraRouter, saasRouter, crossSellRouter, expansionRouter, subscriptionManagementRouter, revenueTradingRouter } from "./revenue-command-router";
+import { haraRouter, saasRouter, crossSellRouter, expansionRouter, subscriptionManagementRouter } from "./revenue-command-router";
 import { revenueAutopilotRouter } from "./revenue-autopilot-router";
 import { controlCenterAutopilotRouter } from "./control-center-autopilot-router";
 import { revenueOsV2Router } from "./revenue-os-v2-router";
@@ -108,7 +108,6 @@ export const appRouter = router({
   crossSell: crossSellRouter,
   expansion: expansionRouter,
   subscriptionManagement: subscriptionManagementRouter,
-  revenueTrading: revenueTradingRouter,
   revenueAutopilot: revenueAutopilotRouter,
   controlCenterAutopilot: controlCenterAutopilotRouter,
   revenueOsV2: revenueOsV2Router,
