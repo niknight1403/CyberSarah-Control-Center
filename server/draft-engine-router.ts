@@ -8,7 +8,7 @@ import { z } from "zod";
 import { DRAFT_ENGINE_RUN_NOW_BUDGET_MS, decideDraft, listDraftQueue, restorePendingDraft, runDraftEngine } from "./draft-engine";
 import { buildDraftQueueView, type DraftRow } from "../lib/draft-engine-logic";
 import { adminProcedure, router } from "./_core/trpc";
-import { enqueueApprovedContentDraft } from "./publishing-service";
+import { enqueueApprovedContentDraft, findPublishingJobForSourceDraft } from "./publishing-service";
 
 function serializeRow(row: Awaited<ReturnType<typeof listDraftQueue>>[number]): DraftRow {
   return {
@@ -49,9 +49,17 @@ export const draftEngineRouter = router({
               topic: String(payload.topic), content: String(payload.content),
             });
           } catch (error) {
-            // "Approved" only means completed when the mandatory publishing
-            // hand-off exists. Reopen this exact decision if it could not be
-            // persisted; never leave a hidden, unprocessable approval behind.
+            // A response can be lost after the insert committed, or a
+            // reconciler can enqueue concurrently. Never reopen/reject a
+            // draft when an executable job already exists for this source.
+            const existingJobId = await findPublishingJobForSourceDraft(row.id);
+            if (existingJobId !== null) {
+              return {
+                ok: true as const,
+                row: serializeRow(row),
+                processing: { inserted: false, jobId: existingJobId },
+              };
+            }
             const restored = await restorePendingDraft(row.id, String(decidedBy));
             const detail = error instanceof Error ? error.message : "unbekannter Fehler";
             return {
