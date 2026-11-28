@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 
-import { DRAFT_ENGINE_RUN_NOW_BUDGET_MS, decideDraft, listDraftQueue, runDraftEngine } from "./draft-engine";
+import { DRAFT_ENGINE_RUN_NOW_BUDGET_MS, decideDraft, listDraftQueue, restorePendingDraft, runDraftEngine } from "./draft-engine";
 import { buildDraftQueueView, type DraftRow } from "../lib/draft-engine-logic";
 import { adminProcedure, router } from "./_core/trpc";
 import { enqueueApprovedContentDraft } from "./publishing-service";
@@ -42,11 +42,26 @@ export const draftEngineRouter = router({
       let processing: { inserted: boolean; jobId: number | null } | null = null;
       if (input.action === "approve" && row.kind === "content") {
         const payload = row.payload as { personaId?: unknown; platform?: unknown; topic?: unknown; content?: unknown };
-        if ([payload.personaId,payload.platform,payload.topic,payload.content].every(value => typeof value === "string")) {
-          processing = await enqueueApprovedContentDraft(String(decidedBy), {
-            id: row.id, personaId: String(payload.personaId), platform: String(payload.platform),
-            topic: String(payload.topic), content: String(payload.content),
-          });
+        if ([payload.personaId, payload.platform, payload.topic, payload.content].every((value) => typeof value === "string")) {
+          try {
+            processing = await enqueueApprovedContentDraft(String(decidedBy), {
+              id: row.id, personaId: String(payload.personaId), platform: String(payload.platform),
+              topic: String(payload.topic), content: String(payload.content),
+            });
+          } catch (error) {
+            // "Approved" only means completed when the mandatory publishing
+            // hand-off exists. Reopen this exact decision if it could not be
+            // persisted; never leave a hidden, unprocessable approval behind.
+            const restored = await restorePendingDraft(row.id, String(decidedBy));
+            const detail = error instanceof Error ? error.message : "unbekannter Fehler";
+            return {
+              ok: false as const,
+              reason: restored
+                ? `Freigabe nicht abgeschlossen: Publishing-Queue konnte nicht erstellt werden (${detail}). Der Entwurf bleibt offen.`
+                : `Freigabe konnte nicht verifiziert abgeschlossen werden (${detail}). Bitte Queue und Entwurf prüfen.`,
+              processing: null,
+            };
+          }
         }
       }
       return { ok: true as const, row: serializeRow(row), processing };
