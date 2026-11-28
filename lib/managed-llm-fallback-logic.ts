@@ -117,7 +117,7 @@ export function resolveManagedLlmEndpoint(env: ManagedLlmEnv): ManagedLlmEndpoin
   const customUrl = clean(env.customBaseUrl);
   if (customKey && customUrl) {
     return {
-      url: `${customUrl.replace(/\/+$/, "")}/chat/completions`,
+      url: openAiCompatibleChatUrl(customUrl),
       apiKey: customKey,
       source: "custom",
     };
