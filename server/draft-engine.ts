@@ -425,3 +425,22 @@ export async function decideDraft(id: number, action: "approve" | "reject", deci
     .returning();
   return row ?? null;
 }
+
+/**
+ * Reopens an approval when its required hand-off could not be persisted.
+ * The predicate protects a newer decision from being overwritten.
+ */
+export async function restorePendingDraft(id: number, decidedBy: string): Promise<boolean> {
+  const db = await getDb();
+  if (!db) return false;
+  const restored = await db
+    .update(draftQueue)
+    .set({ status: "pending", decidedAt: null, decidedBy: null })
+    .where(and(
+      eq(draftQueue.id, id),
+      eq(draftQueue.status, "approved"),
+      eq(draftQueue.decidedBy, decidedBy),
+    ))
+    .returning({ id: draftQueue.id });
+  return restored.length === 1;
+}
