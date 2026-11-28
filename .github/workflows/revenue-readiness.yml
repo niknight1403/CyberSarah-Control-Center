@@ -39,6 +39,8 @@ jobs:
       - name: Install readiness-only Postgres client
         run: npm install --prefix /tmp/revenue-readiness --ignore-scripts --no-audit --no-fund pg@8.23.0
       - name: Open temporary SSH tunnel to local Revenue Postgres
+        id: tunnel
+        continue-on-error: true
         env:
           SSH_HOST: ${{ secrets.PRODUCTION_SSH_HOST2 || secrets.PRODUCTION_SSH_HOST }}
           SSH_USER: ${{ secrets.PRODUCTION_SSH_USER2 || secrets.PRODUCTION_SSH_USER }}
@@ -53,7 +55,7 @@ jobs:
           ssh -fN -i ~/.ssh/revenue_tunnel_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ExitOnForwardFailure=yes -o ConnectTimeout=12 -L 18741:127.0.0.1:18741 "$SSH_USER@$SSH_HOST"
       - name: Read-only DB schema and Stripe connectivity
         env:
-          REVENUE_OS_DB_TUNNEL_PORT: 15432
+          REVENUE_OS_DB_TUNNEL_PORT: ${{ steps.tunnel.outcome == 'success' && '15432' || '' }}
           REVENUE_READINESS_PG_MODULE: /tmp/revenue-readiness/node_modules/pg/lib/index.js
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           REVENUE_OS_DATABASE_URL: ${{ secrets.REVENUE_OS_DATABASE_URL }}
