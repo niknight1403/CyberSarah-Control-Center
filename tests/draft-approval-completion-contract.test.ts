@@ -9,6 +9,7 @@ describe("draft approval completion contract", () => {
     expect(engine).toContain("export async function restorePendingDraft");
     expect(engine).toContain('eq(draftQueue.status, "approved")');
     expect(engine).toContain("eq(draftQueue.decidedBy, decidedBy)");
+    expect(router).toContain("findPublishingJobForSourceDraft");
     expect(router).toContain("restorePendingDraft");
     expect(router).toContain("Freigabe nicht abgeschlossen");
     expect(router).toContain("Der Entwurf bleibt offen.");
@@ -18,6 +19,8 @@ describe("draft approval completion contract", () => {
     const publishing = readFileSync("server/publishing-service.ts", "utf8");
 
     expect(publishing).toContain("sourceDraftId: draft.id");
+    expect(publishing).toContain("findPublishingJobForSourceDraft");
+    expect(publishing).toContain("eq(publishingJobs.sourceDraftId, draftId)");
     expect(publishing).toContain("dedupeKey: `approved-draft:${draft.id}`");
     expect(publishing).toContain("onConflictDoNothing");
   });
