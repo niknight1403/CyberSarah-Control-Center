@@ -157,6 +157,19 @@ export async function enqueueApprovedContentDraft(
   return { inserted: false, jobId: existing?.id ?? null };
 }
 
+/** Checks every owner scope because recovery must not reopen a draft that
+ * reconciliation or another administrator has already queued. */
+export async function findPublishingJobForSourceDraft(draftId: number): Promise<number | null> {
+  const db = await getDb();
+  if (!db || !Number.isSafeInteger(draftId) || draftId < 1) return null;
+  const [job] = await db
+    .select({ id: publishingJobs.id })
+    .from(publishingJobs)
+    .where(eq(publishingJobs.sourceDraftId, draftId))
+    .limit(1);
+  return job?.id ?? null;
+}
+
 export async function enqueueCampaignForUser(
   userOpenId: string,
   input: { product: string; goal: InfluencerGoal; days?: number; assetUrl?: string | null; assetUrls?: string[] }
