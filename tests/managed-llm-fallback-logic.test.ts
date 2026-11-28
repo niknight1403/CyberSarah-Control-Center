@@ -242,3 +242,20 @@ describe("resolveManagedLlmEndpoints (Sprint 194 — Custom-Dev-Route)", () => {
     expect(MANAGED_LLM_NO_KEY_MESSAGE).toContain("Custom");
   });
 });
+
+
+describe("managedLlmEnvFromProcess and custom URL normalization", () => {
+  it("preserves an explicit OpenRouter referer", () => {
+    expect(managedLlmEnvFromProcess({
+      AI_OPENROUTER_REFERER: "https://control.example",
+      APP_BASE_URL: "https://fallback.example",
+    }).openrouterReferer).toBe("https://control.example");
+  });
+
+  it("does not duplicate chat/completions on a custom OpenAI-compatible endpoint", () => {
+    expect(resolveManagedLlmEndpoint({
+      customApiKey: "custom-key",
+      customBaseUrl: "https://llm.example/v1/chat/completions",
+    })?.url).toBe("https://llm.example/v1/chat/completions");
+  });
+});
