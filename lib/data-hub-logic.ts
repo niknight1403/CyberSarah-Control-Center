@@ -16,11 +16,10 @@ import { formatRevenueOsSnapshot, type RevenueOsSnapshot } from "./revenue-os-lo
 
 /* ==================== Domänen-Routing ==================== */
 
-export type BusinessDomain = "revenue" | "trading" | "analytics" | "crm" | "content" | "general";
+export type BusinessDomain = "revenue" | "analytics" | "crm" | "content" | "general";
 
 const DOMAIN_KEYWORDS: Record<Exclude<BusinessDomain, "general">, string[]> = {
   revenue: ["einnahmen", "umsatz", "revenue", "abrechnung", "abonnement", "subscription", "stripe", "mrr", "zahlungen", "euro verdient", "affiliate", "provision", "partnerprogramm", "revenue-os"],
-  trading: ["bitcoin", "btc", "ethereum", "eth", "solana", "sol", "kurs", "krypto", "crypto", "trading", "preis von", "binance", "kraken"],
   analytics: ["kampagne", "conversion", "konversion", "analytics", "traffic", "besucher", "ga4", "performance", "reichweite"],
   crm: ["kunden", "crm", "leads", "hubspot", "salesforce", "kontakte", "kundenliste"],
   content: ["content", "post", "instagram", "tiktok", "social media", "veroeffentlichen", "video", "reel", "perplexity", "recherche", "elevenlabs", "sprachausgabe", "stimme", "symphony"],
@@ -28,12 +27,12 @@ const DOMAIN_KEYWORDS: Record<Exclude<BusinessDomain, "general">, string[]> = {
 
 /**
  * Klassifiziert, welcher Sub-Agent fuer einen Prompt zustaendig ist.
- * Erster Treffer gewinnt (revenue vor trading, damit "Einnahmen aus BTC-
- * Verkaeufen" beim Revenue-Agenten landet).
+ * Erster Treffer gewinnt (revenue vor analytics, damit "Einnahmen aus
+ * Kampagnen" beim Revenue-Agenten landet).
  */
 export function classifyBusinessDomain(prompt: string): BusinessDomain {
   const normalized = prompt.toLowerCase();
-  for (const domain of ["revenue", "trading", "analytics", "crm", "content"] as const) {
+  for (const domain of ["revenue", "analytics", "crm", "content"] as const) {
     if (DOMAIN_KEYWORDS[domain].some((keyword) => normalized.includes(keyword))) {
       return domain;
     }
@@ -238,7 +237,6 @@ export function isRetryableStatus(status: number): boolean {
 /** Nur-Lese-Business-Tools des Master-Agenten — keine schreibenden Aktionen. */
 export const BUSINESS_TOOL_NAMES = [
   "get_revenue_metrics",
-  "get_crypto_prices",
   "get_analytics_overview",
   "get_crm_contacts",
   "get_content_channels_status",
@@ -257,8 +255,6 @@ export function isBusinessToolName(value: string): value is BusinessToolName {
 export const BUSINESS_TOOL_DESCRIPTIONS: Record<BusinessToolName, string> = {
   get_revenue_metrics:
     "Liefert Live-Einnahmen aus Stripe: Gesamtbetrag (Balance), Zahlungen der letzten 24 h und aktive Abonnements. Voraussetzung: STRIPE_SECRET_KEY ist konfiguriert.",
-  get_crypto_prices:
-    "Liefert Echtzeit-Kurse fuer BTC, ETH und SOL (Binance oeffentliche API, 24h-Veraenderung). Kein API-Key noetig.",
   get_analytics_overview:
     "Liefert Analytics-Kennzahlen (GA4: aktive Nutzer, Sitzungen, Conversions der letzten 7 Tage). Voraussetzung: GA4_PROPERTY_ID + GA4_ACCESS_TOKEN konfiguriert; sonst klarer Nicht-Konfiguriert-Status.",
   get_crm_contacts:
@@ -278,11 +274,6 @@ export function formatBusinessResult(tool: BusinessToolName, payload: unknown): 
   const record = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
   if (tool === "get_revenue_os_overview") {
     return formatRevenueOsSnapshot(payload as RevenueOsSnapshot);
-  }
-  if (tool === "get_crypto_prices") {
-    const tickers = Array.isArray(record.tickers) ? (record.tickers as CryptoTicker[]) : [];
-    if (tickers.length === 0) return "Krypto-Kurse sind derzeit nicht verfuegbar.";
-    return tickers.map(formatCryptoLine).join("\n");
   }
   if (tool === "get_revenue_metrics") {
     if (record.status === "not-configured") {

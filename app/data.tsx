@@ -11,7 +11,7 @@ import { DrawerBodyText, DrawerCard, DrawerCardTitle, DrawerScreen } from "@/com
 
 /**
  * Sprint 132 — "Daten"-Tab (Drawer): Live-Geschaeftsdaten des Daten-Hubs.
- * Revenue (Stripe), Trading (Binance) und Systemstatus — derselbe
+ * Revenue (Stripe) und Systemstatus — derselbe
  * protected-Snapshot, den auch das Dashboard nutzt, hier als flache,
  * gut lesbare Uebersicht.
  */
@@ -23,7 +23,6 @@ export default function DataScreen() {
   const dashboardQuery = trpc.dataHub.dashboard.useQuery(undefined, { retry: false, refetchInterval: 60_000 });
 
   const revenue = dashboardQuery.data?.revenue;
-  const trading = dashboardQuery.data?.trading;
 
   return (
     <DrawerScreen kicker="DATEN-HUB" title="Daten">
@@ -46,22 +45,6 @@ export default function DataScreen() {
               </>
             ) : (
               <DrawerBodyText>{revenue?.status === "not-configured" ? "Stripe ist nicht konfiguriert (STRIPE_SECRET_KEY fehlt) — der Superagent kann das beim Deploy nachziehen." : "Revenue-Daten derzeit nicht abrufbar."}</DrawerBodyText>
-            )}
-          </DrawerCard>
-
-          <DrawerCard accent={`${glass.glassPalette.green}55`}>
-            <DrawerCardTitle>Trading (Binance, öffentlich)</DrawerCardTitle>
-            {trading && trading.status === "ok" && trading.tickers && trading.tickers.length > 0 ? (
-              trading.tickers.slice(0, 3).map((ticker) => (
-                <View key={ticker.symbol} style={styles.tickerRow}>
-                  <Text style={styles.tickerSymbol}>{ticker.symbol}</Text>
-                  <Text style={[styles.tickerPrice, ticker.changePercent < 0 && { color: glass.glassPalette.cyan }]}>
-                    ${ticker.priceUsd.toLocaleString("de-DE")} ({ticker.changePercent >= 0 ? "+" : ""}{ticker.changePercent.toFixed(2)} %)
-                  </Text>
-                </View>
-              ))
-            ) : (
-              <DrawerBodyText>Keine Kursdaten abrufbar — der Retry-Backoff des Daten-Hubs reagiert automatisch.</DrawerBodyText>
             )}
           </DrawerCard>
 
@@ -88,8 +71,6 @@ function createStyles(glass: RuntimeGlassTheme) {
     muted: { color: glass.glassSurface.textSecondary, fontSize: 12 },
     value: { color: glass.glassSurface.textPrimary, fontSize: 22, fontWeight: "900", marginBottom: 4 },
     meta: { color: glass.glassSurface.textSecondary, fontSize: 11, lineHeight: 17, marginTop: 3 },
-    tickerRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingVertical: 5 },
-    tickerSymbol: { color: glass.glassSurface.textPrimary, fontSize: 13, fontWeight: "800" },
-    tickerPrice: { color: glass.glassPalette.green, fontSize: 13, fontWeight: "700" },
+
   });
 }

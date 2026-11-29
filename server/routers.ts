@@ -49,6 +49,7 @@ import { haraRouter, saasRouter, crossSellRouter, expansionRouter, subscriptionM
 import { revenueAutopilotRouter } from "./revenue-autopilot-router";
 import { controlCenterAutopilotRouter } from "./control-center-autopilot-router";
 import { revenueOsV2Router } from "./revenue-os-v2-router";
+import { governorRouter } from "./governor-router";
 import { revenueIntegrationsRouter } from "./revenue-integrations-router";
 import { growthNetworkRouter } from "./growth-network-router";
 import { facelessChannelRouter } from "./faceless-channel-router";
@@ -111,6 +112,7 @@ export const appRouter = router({
   revenueAutopilot: revenueAutopilotRouter,
   controlCenterAutopilot: controlCenterAutopilotRouter,
   revenueOsV2: revenueOsV2Router,
+  governor: governorRouter,
   growthNetwork: growthNetworkRouter,
   revenueIntegrations: revenueIntegrationsRouter,
   facelessChannel: facelessChannelRouter,

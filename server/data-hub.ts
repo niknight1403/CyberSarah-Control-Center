@@ -3,16 +3,9 @@ import Stripe from "stripe";
 
 import {
   classifyBusinessDomain,
-  getBinanceSymbols,
-  getKrakenPairs,
-  getCoinGeckoIds,
   isRetryableStatus,
   computeRetryDelayMs,
-  normalizeCryptoTicker,
-  normalizeKrakenTicker,
-  normalizeCoinGeckoTicker,
   normalizeGa4Report,
-  type CryptoTicker,
 } from "../lib/data-hub-logic";
 import { protectedProcedure, router } from "./_core/trpc";
 import { getRuntimeLogs } from "./runtime-logger";
@@ -21,22 +14,24 @@ import { getManagedPoolSnapshotForMetering } from "./_core/llm";
 import { getRouterSnapshot, probeLocalProviders } from "./model-router";
 
 /**
- * Sprint 90 — Master-Agenten-Daten-Hub (Sub-Agenten: Revenue & Trading).
+ * Sprint 90 — Master-Agenten-Daten-Hub (Sub-Agenten: Revenue, Analytics,
+ * CRM, Content).
  *
  * Zentrale, selbstheilende Datenquelle fuer Dashboard und Chat-Agent:
  *   - Revenue: echter Stripe-SDK-Zugriff (Balance, Zahlungen 24 h, aktive
  *     Abonnements) — nur wenn STRIPE_SECRET_KEY konfiguriert ist, sonst
  *     klarer "not-configured"-Status statt haarstraeubender Fehler.
- *   - Trading: Binance oeffentliche REST-API (kein Key noetig) fuer
- *     BTC/ETH/SOL mit Retry-Backoff bei transienten Fehlern.
  *   - Analytics: Modul-Status (GA4 & Co. folgen, sobald Keys vorliegen).
  *
  * Fehler werden geredigiert geloggt (runtime-logger) und als strukturierter
  * Status zurueckgegeben — der Master-Agent kann daraus selbst eine
  * hilfreiche Antwort formulieren.
+ *
+ * OS v5 Etappe 1: Micro-Trading-Snapshots (Binance/Kraken/CoinGecko) entfernt.
+ * Historische Micro-Trading-Dateien (lib/micro-trading-*.ts, app/(tabs)/
+ * micro-trading.tsx) bleiben als inaktiver Bestand bestehen, sind aber nicht
+ * mehr Teil des Daten-Hubs.
  */
-
-const BINANCE_TICKER_URL = "https://api.binance.com/api/v3/ticker/24hr";
 
 async function fetchWithRetry(
   url: string,
@@ -68,78 +63,6 @@ async function fetchWithRetry(
     }
   }
   throw lastError;
-}
-
-export type TradingSnapshot = {
-  status: "ok" | "error";
-  tickers: CryptoTicker[];
-  error?: string;
-};
-
-export async function fetchTradingSnapshot(): Promise<TradingSnapshot> {
-  const symbols = getBinanceSymbols();
-  const url = `${BINANCE_TICKER_URL}?symbols=${encodeURIComponent(JSON.stringify(symbols))}`;
-  try {
-    const raw = await fetchWithRetry(url, 2);
-    const entries = Array.isArray(raw) ? raw : [];
-    const tickers = entries.map(normalizeCryptoTicker).filter((ticker): ticker is CryptoTicker => ticker !== null);
-    if (tickers.length === 0) throw new Error("Binance lieferte keine gueltigen Kurse.");
-    console.log(`[DataHub] Trading-Snapshot: ${tickers.length} Kurse geladen.`);
-    return { status: "ok", tickers };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Binance nicht erreichbar.";
-    console.warn(`[DataHub] Trading-Snapshot fehlgeschlagen: ${message} — versuche Kraken-Fallback.`);
-    try {
-      return await fetchTradingSnapshotFromKraken();
-    } catch (fallbackError) {
-      const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : "Kraken nicht erreichbar.";
-      console.warn(`[DataHub] Kraken-Fallback fehlgeschlagen: ${fallbackMessage} — versuche CoinGecko-Fallback.`);
-      try {
-        return await fetchTradingSnapshotFromCoinGecko();
-      } catch (secondFallbackError) {
-        const secondFallbackMessage =
-          secondFallbackError instanceof Error ? secondFallbackError.message : "CoinGecko nicht erreichbar.";
-        console.warn(`[DataHub] CoinGecko-Fallback fehlgeschlagen: ${secondFallbackMessage}`);
-        return {
-          status: "error",
-          tickers: [],
-          error: "Krypto-Kurse sind derzeit nicht verfuegbar (Binance, Kraken und CoinGecko).",
-        };
-      }
-    }
-  }
-}
-
-
-const KRAKEN_TICKER_URL = "https://api.kraken.com/0/public/Ticker";
-
-/** Selbstheilender Fallback: Kraken oeffentliche API, wenn Binance ausfaellt. */
-async function fetchTradingSnapshotFromKraken(): Promise<TradingSnapshot> {
-  const pairs = getKrakenPairs();
-  const pairParam = pairs.map((entry) => entry.pair).join(",");
-  const raw = await fetchWithRetry(`${KRAKEN_TICKER_URL}?pair=${encodeURIComponent(pairParam)}`, 1);
-  const tickers = pairs
-    .map((pair) => normalizeKrakenTicker(pair, raw))
-    .filter((ticker): ticker is CryptoTicker => ticker !== null);
-  if (tickers.length === 0) throw new Error("Kraken lieferte keine gueltigen Kurse.");
-  console.log(`[DataHub] Trading-Snapshot (Kraken-Fallback): ${tickers.length} Kurse geladen.`);
-  return { status: "ok", tickers };
-}
-
-const COINGECKO_PRICE_URL = "https://api.coingecko.com/api/v3/simple/price";
-
-/** Selbstheilender Zweit-Fallback: CoinGecko oeffentliche API (kein Key), wenn Binance und Kraken ausfallen. */
-async function fetchTradingSnapshotFromCoinGecko(): Promise<TradingSnapshot> {
-  const ids = getCoinGeckoIds();
-  const idsParam = ids.map((entry) => entry.id).join(",");
-  const url = `${COINGECKO_PRICE_URL}?ids=${encodeURIComponent(idsParam)}&vs_currencies=usd&include_24hr_change=true`;
-  const raw = await fetchWithRetry(url, 1);
-  const tickers = ids
-    .map((entry) => normalizeCoinGeckoTicker(entry, raw))
-    .filter((ticker): ticker is CryptoTicker => ticker !== null);
-  if (tickers.length === 0) throw new Error("CoinGecko lieferte keine gueltigen Kurse.");
-  console.log(`[DataHub] Trading-Snapshot (CoinGecko-Fallback): ${tickers.length} Kurse geladen.`);
-  return { status: "ok", tickers };
 }
 
 export type RevenueSnapshot =
@@ -362,11 +285,10 @@ export function fetchAiServicesSnapshot(): AiServicesSnapshot {
 export type { RevenueOsSnapshot } from "../lib/revenue-os-logic";
 
 export const dataHubRouter = router({
-  /** Aggregierter Dashboard-Snapshot: Revenue + Trading + Systemstatus. */
+  /** Aggregierter Dashboard-Snapshot: Revenue + Analytics + CRM + Content + Systemstatus. */
   dashboard: protectedProcedure.query(async () => {
-    const [revenue, trading, analytics, crm, content, aiServices, revenueOs] = await Promise.all([
+    const [revenue, analytics, crm, content, aiServices, revenueOs] = await Promise.all([
       fetchRevenueSnapshot(),
-      fetchTradingSnapshot(),
       fetchAnalyticsSnapshot(),
       fetchCrmSnapshot(),
       fetchContentSnapshot(),
@@ -379,7 +301,6 @@ export const dataHubRouter = router({
       .map((entry) => entry.message.slice(0, 120));
     return {
       revenue,
-      trading,
       analytics,
       crm,
       content,
@@ -403,7 +324,6 @@ export const dataHubRouter = router({
 /** Hilfsexport fuer den Chat-Master-Agenten (Business-Tool-Ausfuehrung). */
 export type BusinessTool =
   | "get_revenue_metrics"
-  | "get_crypto_prices"
   | "get_analytics_overview"
   | "get_crm_contacts"
   | "get_content_channels_status"
@@ -438,7 +358,6 @@ async function fetchProviderStatusSnapshot(): Promise<unknown> {
 
 export async function executeBusinessSnapshot(tool: BusinessTool): Promise<unknown> {
   if (tool === "get_revenue_metrics") return fetchRevenueSnapshot();
-  if (tool === "get_crypto_prices") return fetchTradingSnapshot();
   if (tool === "get_analytics_overview") return fetchAnalyticsSnapshot();
   if (tool === "get_crm_contacts") return fetchCrmSnapshot();
   if (tool === "get_content_channels_status") return fetchContentSnapshot();
