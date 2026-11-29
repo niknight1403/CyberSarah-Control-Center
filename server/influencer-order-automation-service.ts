@@ -14,7 +14,7 @@ function todayKey(d = new Date()): string { return d.toISOString().slice(0, 10);
 
 async function requireDb() {
   const db = await getDb();
-  if (!isDbAvailable(db)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Datenbank nicht verfuegbar (fail-closed)" });
+  if (!db || !isDbAvailable(db)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Datenbank nicht verfuegbar (fail-closed)" });
   return db;
 }
 
