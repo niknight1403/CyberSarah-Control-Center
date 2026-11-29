@@ -58,6 +58,9 @@ import { decisionKnowledgeRouter } from "./decision-knowledge-router";
 import { humanApprovalRouter } from "./human-approval-router";
 import { riskRouter } from "./risk-router";
 import { freeRouterHunterRouter } from "./free-router-hunter-router";
+import { productCatalogRouter } from "./product-catalog-router";
+import { integrationHubRouter } from "./integration-hub-router";
+import { autonomousOpsRouter } from "./autonomous-ops-router";
 import { revenueIntegrationsRouter } from "./revenue-integrations-router";
 import { growthNetworkRouter } from "./growth-network-router";
 import { facelessChannelRouter } from "./faceless-channel-router";
@@ -129,6 +132,9 @@ export const appRouter = router({
   humanApproval: humanApprovalRouter,
   risk: riskRouter,
   freeRouterHunter: freeRouterHunterRouter,
+  productCatalog: productCatalogRouter,
+  integrationHub: integrationHubRouter,
+  autonomousOps: autonomousOpsRouter,
   growthNetwork: growthNetworkRouter,
   revenueIntegrations: revenueIntegrationsRouter,
   facelessChannel: facelessChannelRouter,
