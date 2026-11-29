@@ -55,6 +55,9 @@ import { revenueModulesRouter } from "./revenue-modules-router";
 import { influencerFactoryRouter } from "./influencer-factory-router";
 import { agentConversationsRouter } from "./agent-conversations-router";
 import { decisionKnowledgeRouter } from "./decision-knowledge-router";
+import { humanApprovalRouter } from "./human-approval-router";
+import { riskRouter } from "./risk-router";
+import { freeRouterHunterRouter } from "./free-router-hunter-router";
 import { revenueIntegrationsRouter } from "./revenue-integrations-router";
 import { growthNetworkRouter } from "./growth-network-router";
 import { facelessChannelRouter } from "./faceless-channel-router";
@@ -123,6 +126,9 @@ export const appRouter = router({
   influencerFactory: influencerFactoryRouter,
   agentConversations: agentConversationsRouter,
   decisionKnowledge: decisionKnowledgeRouter,
+  humanApproval: humanApprovalRouter,
+  risk: riskRouter,
+  freeRouterHunter: freeRouterHunterRouter,
   growthNetwork: growthNetworkRouter,
   revenueIntegrations: revenueIntegrationsRouter,
   facelessChannel: facelessChannelRouter,
