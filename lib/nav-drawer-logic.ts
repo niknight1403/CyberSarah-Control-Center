@@ -7,7 +7,7 @@ export type DrawerRoute =
   | "/revenue-os" | "/micro-trading" | "/loop-engineering" | "/focus"
   | "/ideas" | "/decisions" | "/superagent" | "/designer" | "/plugins"
   | "/meetings" | "/cyber-terminal" | "/agent" | "/preview" | "/quality"
-  | "/" | "/memory" | "/data" | "/settings" | "/ai-influenza-team" | "/cyber-dashboard";
+  | "/" | "/memory" | "/data" | "/settings" | "/ai-influenza-team" | "/cyber-dashboard" | "/conversations";
 
 export type DrawerGroup = "overview" | "growth" | "revenue" | "agent" | "system";
 
@@ -36,6 +36,7 @@ export const DRAWER_ITEMS: readonly DrawerItem[] = [
   { route: "/chat", title: "KI-Chat", icon: "message.fill", group: "agent", keywords: ["ki", "assistent", "prompt", "fragen"] },
   { route: "/superagent", title: "Superagent & Workflows", icon: "wand.and.stars", group: "agent", keywords: ["autopilot", "orchestrierung", "workflow"] },
   { route: "/agent", title: "Agenten & Automatisierung", icon: "wand.and.stars", group: "agent", keywords: ["programmierung", "automation", "entwicklung"] },
+  { route: "/conversations", title: "Agent Conversations", icon: "message.fill", group: "agent", keywords: ["gespraeche", "chat", "graph", "governor", "agenten"] },
   { route: "/loop-engineering", title: "Loop Engineering", icon: "gearshape.fill", group: "agent", keywords: ["loops", "verbesserung", "autonomie"] },
   { route: "/focus", title: "Fokus & Rückblick", icon: "hourglass", group: "agent", keywords: ["prioritäten", "prioritaeten", "aufgaben"] },
   { route: "/ideas", title: "Ideen-Inbox", icon: "sparkles", group: "agent", keywords: ["ideen", "entwurf"] },

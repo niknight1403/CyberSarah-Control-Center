@@ -53,6 +53,8 @@ import { governorRouter } from "./governor-router";
 import { missionRouter } from "./mission-router";
 import { revenueModulesRouter } from "./revenue-modules-router";
 import { influencerFactoryRouter } from "./influencer-factory-router";
+import { agentConversationsRouter } from "./agent-conversations-router";
+import { decisionKnowledgeRouter } from "./decision-knowledge-router";
 import { revenueIntegrationsRouter } from "./revenue-integrations-router";
 import { growthNetworkRouter } from "./growth-network-router";
 import { facelessChannelRouter } from "./faceless-channel-router";
@@ -119,6 +121,8 @@ export const appRouter = router({
   mission: missionRouter,
   revenueModules: revenueModulesRouter,
   influencerFactory: influencerFactoryRouter,
+  agentConversations: agentConversationsRouter,
+  decisionKnowledge: decisionKnowledgeRouter,
   growthNetwork: growthNetworkRouter,
   revenueIntegrations: revenueIntegrationsRouter,
   facelessChannel: facelessChannelRouter,
