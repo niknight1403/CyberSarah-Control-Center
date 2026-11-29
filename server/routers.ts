@@ -61,6 +61,9 @@ import { freeRouterHunterRouter } from "./free-router-hunter-router";
 import { productCatalogRouter } from "./product-catalog-router";
 import { integrationHubRouter } from "./integration-hub-router";
 import { autonomousOpsRouter } from "./autonomous-ops-router";
+import { reachAffinityRouter } from "./reach-affinity-router";
+import { freeRevenueDiscoveryRouter } from "./free-revenue-discovery-router";
+import { influencerOrderAutomationRouter } from "./influencer-order-automation-router";
 import { revenueIntegrationsRouter } from "./revenue-integrations-router";
 import { growthNetworkRouter } from "./growth-network-router";
 import { facelessChannelRouter } from "./faceless-channel-router";
@@ -135,6 +138,9 @@ export const appRouter = router({
   productCatalog: productCatalogRouter,
   integrationHub: integrationHubRouter,
   autonomousOps: autonomousOpsRouter,
+  reachAffinity: reachAffinityRouter,
+  freeRevenueDiscovery: freeRevenueDiscoveryRouter,
+  influencerOrderAutomation: influencerOrderAutomationRouter,
   growthNetwork: growthNetworkRouter,
   revenueIntegrations: revenueIntegrationsRouter,
   facelessChannel: facelessChannelRouter,
