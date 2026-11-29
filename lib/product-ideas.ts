@@ -39,4 +39,47 @@ export const PRODUCT_IDEAS: ProductIdea[] = [
     description: "CyberSarah Agentur-OS Scale: White-Label-Oberflaeche, mehrere Kunden-Workspaces, Datenexport und dedizierter Ansprechpartner. Leistung wird digital in der App erbracht.",
     accessInstructions: "1. Bestellung abschliessen. 2. Onboarding-Termin wird per E-Mail abgestimmt. 3. Login unter https://app.cybersarah-ki.com.",
   },
+  // OS v5 Update — neue Produkte aus dem autonomen Katalog-Sync.
+  // Alle Eintraege bleiben approved=false, bis ein Mensch sie freigibt
+  // (kein Produkt ohne Nachfragebeleg, keine erfundenen Umsaetze).
+  {
+    slug: "mission-control-starter",
+    name: "CyberSarah Mission Control - Starter",
+    priceCents: 4900,
+    interval: "1_month",
+    approved: false,
+    rationale: "Einstieg in die Mission-Control-Sicht (Governor, Missions-Fortschritt, Agent Conversations): niedriger Preis als Einstieg, damit Neueinsteiger die 7-Agenten-Hierarchie erst einmal kennenlernen, bevor sie auf Pro/Scale wechseln.",
+    description: "CyberSarah Mission Control Starter: Mission Builder (Goal -> Governor -> Strategy -> Content -> Revenue), Live-Fortschritt, Agent Conversations mit Chat Graph und Decision Center. Leistung wird digital in der App erbracht.",
+    accessInstructions: "1. Bestellung abschliessen. 2. Zugangsdaten kommen per E-Mail an die bei der Bestellung angegebene Adresse. 3. Login unter https://app.cybersarah-ki.com. 4. Erste Mission im Mission Builder anlegen und Governor-Status pruefen.",
+  },
+  {
+    slug: "revenue-modules-pro",
+    name: "CyberSarah Revenue Modules - Pro",
+    priceCents: 14900,
+    interval: "1_month",
+    approved: false,
+    rationale: "Fachmodule (Sales, Funnel, Monetization, HARA, Revenue Analyst, Trend Analyst, Expansion Scanner) als Pro-Stufe ueber dem Starter: wer Umsatzsysteme braucht, bekommt die Module gebuendelt statt einzeln zu kaufen. Preis an der Unterkante vergleichbarer SaaS-Analytics positioniert.",
+    description: "CyberSarah Revenue Modules Pro: Sales-, Funnel-, Monetization-, HARA-, Revenue-Analyst-, Trend-Analyst- und Expansion-Scanner-Module mit Revenue Command, AI Influencer Factory (CyberSarah, TechLuna, FutureMax) und Human Approval Center. Leistung wird digital in der App erbracht.",
+    accessInstructions: "1. Bestellung abschliessen. 2. Zugangsdaten kommen per E-Mail. 3. Login unter https://app.cybersarah-ki.com. 4. Revenue Modules im Revenue-Bereich aktivieren und erste Modul-Analyse starten.",
+  },
+  {
+    slug: "knowledge-explorer-plus",
+    name: "CyberSarah Knowledge Explorer - Plus",
+    priceCents: 7900,
+    interval: "1_month",
+    approved: false,
+    rationale: "Durchsuchbares Wissen (Best Hooks, Funnels, Prompts) plus Decision Center mit ROI/Confidence als Plus-Stufe: Teams, die Entscheidungen nachvollziehbar machen wollen, zahlen fuer die Suche und die Timeline statt fuer einzelne Prompts.",
+    description: "CyberSarah Knowledge Explorer Plus: durchsuchbarer Knowledge Explorer (Best Hooks, Funnels, Prompts), Decision Center mit ROI/Confidence und Timeline, Design-C-Mobile-UI mit 5 Tabs (Home, Missionen, Agenten, Revenue, Mehr). Leistung wird digital in der App erbracht.",
+    accessInstructions: "1. Bestellung abschliessen. 2. Zugangsdaten kommen per E-Mail. 3. Login unter https://app.cybersarah-ki.com. 4. Knowledge Explorer im Mehr-Bereich oeffnen und erste Suche starten.",
+  },
+  {
+    slug: "risk-governor-enterprise",
+    name: "CyberSarah Risk Governor - Enterprise",
+    priceCents: 29900,
+    interval: "1_month",
+    approved: false,
+    rationale: "Enterprise-Stufe fuer Risk/Kill-Switch, Human Approval Center und Free Router Hunter (Ollama/Groq/Cerebras/OpenRouter): Unternehmen mit Freigabe- und Budgetpflicht zahlen fuer Governance, Audit und Notfall-Abschaltung — nicht fuer Content.",
+    description: "CyberSarah Risk Governor Enterprise: Human Approval Center (Pending Post Queue, Budget-Freigaben), globaler Emergency Kill-Switch unter Risk, Watchdog Self-Healing, Free Router Hunter mit Multi-Provider-Failover und autonomem Ops-Lauf mit Tageslauf-Sperre. Leistung wird digital in der App erbracht.",
+    accessInstructions: "1. Bestellung abschliessen. 2. Onboarding-Termin wird per E-Mail abgestimmt. 3. Login unter https://app.cybersarah-ki.com. 4. Approval Center und Kill-Switch im Risk-Bereich pruefen.",
+  },
 ];
