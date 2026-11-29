@@ -64,6 +64,16 @@ import { autonomousOpsRouter } from "./autonomous-ops-router";
 import { reachAffinityRouter } from "./reach-affinity-router";
 import { freeRevenueDiscoveryRouter } from "./free-revenue-discovery-router";
 import { influencerOrderAutomationRouter } from "./influencer-order-automation-router";
+import { missionTemplatesRouter } from "./mission-templates-router";
+import { revenueAnalyticsRouter } from "./revenue-analytics-router";
+import { factoryPublishingRouter } from "./factory-publishing-router";
+import { conversationModerationRouter } from "./conversation-moderation-router";
+import { decisionWorkflowRouter } from "./decision-workflow-router";
+import { approvalSlaRouter } from "./approval-sla-router";
+import { riskAuditRouter } from "./risk-audit-router";
+import { routerHealthRouter } from "./router-health-router";
+import { catalogPricingRouter } from "./catalog-pricing-router";
+import { opsReportingRouter } from "./ops-reporting-router";
 import { revenueIntegrationsRouter } from "./revenue-integrations-router";
 import { growthNetworkRouter } from "./growth-network-router";
 import { facelessChannelRouter } from "./faceless-channel-router";
@@ -141,6 +151,16 @@ export const appRouter = router({
   reachAffinity: reachAffinityRouter,
   freeRevenueDiscovery: freeRevenueDiscoveryRouter,
   influencerOrderAutomation: influencerOrderAutomationRouter,
+  missionTemplates: missionTemplatesRouter,
+  revenueAnalytics: revenueAnalyticsRouter,
+  factoryPublishing: factoryPublishingRouter,
+  conversationModeration: conversationModerationRouter,
+  decisionWorkflow: decisionWorkflowRouter,
+  approvalSla: approvalSlaRouter,
+  riskAudit: riskAuditRouter,
+  routerHealth: routerHealthRouter,
+  catalogPricing: catalogPricingRouter,
+  opsReporting: opsReportingRouter,
   growthNetwork: growthNetworkRouter,
   revenueIntegrations: revenueIntegrationsRouter,
   facelessChannel: facelessChannelRouter,
