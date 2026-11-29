@@ -74,6 +74,16 @@ import { riskAuditRouter } from "./risk-audit-router";
 import { routerHealthRouter } from "./router-health-router";
 import { catalogPricingRouter } from "./catalog-pricing-router";
 import { opsReportingRouter } from "./ops-reporting-router";
+import { missionAnalyticsRouter } from "./mission-analytics-router";
+import { revenueForecastRouter } from "./revenue-forecast-router";
+import { influencerLearningAutoRouter } from "./influencer-learning-auto-router";
+import { publishingSchedulerRouter } from "./publishing-scheduler-router";
+import { productLifecycleRouter } from "./product-lifecycle-router";
+import { mcpMarketplaceRouter } from "./mcp-marketplace-router";
+import { keyRotationHealthRouter } from "./key-rotation-health-router";
+import { pushAlertsRouter } from "./push-alerts-router";
+import { backupDrRouter } from "./backup-dr-router";
+import { releaseAutomationRouter } from "./release-automation-router";
 import { revenueIntegrationsRouter } from "./revenue-integrations-router";
 import { growthNetworkRouter } from "./growth-network-router";
 import { facelessChannelRouter } from "./faceless-channel-router";
@@ -161,6 +171,16 @@ export const appRouter = router({
   routerHealth: routerHealthRouter,
   catalogPricing: catalogPricingRouter,
   opsReporting: opsReportingRouter,
+  missionAnalytics: missionAnalyticsRouter,
+  revenueForecast: revenueForecastRouter,
+  influencerLearningAuto: influencerLearningAutoRouter,
+  publishingScheduler: publishingSchedulerRouter,
+  productLifecycle: productLifecycleRouter,
+  mcpMarketplace: mcpMarketplaceRouter,
+  keyRotationHealth: keyRotationHealthRouter,
+  pushAlerts: pushAlertsRouter,
+  backupDr: backupDrRouter,
+  releaseAutomation: releaseAutomationRouter,
   growthNetwork: growthNetworkRouter,
   revenueIntegrations: revenueIntegrationsRouter,
   facelessChannel: facelessChannelRouter,
