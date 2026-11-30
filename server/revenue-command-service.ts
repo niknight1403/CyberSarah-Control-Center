@@ -3,7 +3,6 @@ import { TRPCError } from "@trpc/server";
 import { Pool, type QueryResultRow } from "pg";
 import Stripe from "stripe";
 import { stripSslModeParam } from "../lib/db-ssl-logic";
-import { fetchTradingSnapshot } from "./data-hub";
 
 let pool: Pool | undefined;
 let poolUrl: string | undefined;
@@ -161,8 +160,6 @@ export async function saasOverview() {
   }
   return { subscriptions, subscriptionsStatus, stripeProducts, stripeStatus, checkout, checkoutStatus };
 }
-
-export async function tradingOverview() { return fetchTradingSnapshot(); }
 
 /** Baut die feste Scan-URL, ohne einen Reverse-Proxy-Praefix wie /revenue-api
  * zu verlieren. new URL('/api/...', base) wuerde den Prefix verwerfen. */

@@ -1,0 +1,35 @@
+# Autonome Render-Alternative (Docker-Compose, kein Render/Koyeb).
+# App (Root-Dockerfile: dist/+web-dist, PORT=8000) + workspace-service (8787).
+# KEIN eigenes Postgres: DATABASE_URL aus .env zeigt auf Neon (externe
+# Managed-Postgres, kostenloses Tier). Keine Secrets hier — nur .env/.env.example.
+# KEIN Traefik/Caddy/Reverse-Proxy im Stack: Reverse Proxy = Host-nginx,
+# der auf 127.0.0.1:8000 (und ggf. 8787 intern) zeigt. TLS dort terminieren.
+# Start: docker compose -f docker-compose.prod.yml up -d --build
+# oder autonom: node scripts/autonomous-deploy.mjs
+services:
+  app:
+    build: .
+    ports: ["8000:8000"]
+    env_file: [.env]
+    environment:
+      PORT: "8000"
+      NODE_ENV: production
+    depends_on: [workspace]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+  workspace:
+    build: ./workspace-service
+    ports: ["8787:8787"]
+    env_file: [.env]
+    environment:
+      PORT: "8787"
+      WORKSPACES_DIR: "/data/workspaces"
+    restart: unless-stopped
+    volumes: [workspace-data:/data/workspaces]
+volumes:
+  workspace-data:

@@ -57,6 +57,18 @@ export const CAPABILITY_CATALOG: readonly CapabilityDefinition[] = [
   { id: "media-huggingface", name: "Hugging Face Media", category: "media", envAnyOf: ["HF_TOKEN", "HUGGINGFACE_API_KEY"], capabilities: ["Bild-/Media-Inferenz"], setupUrl: "https://huggingface.co/settings/tokens", boundary: "Modell- und Lizenzbedingungen beachten." },
   { id: "search-perplexity", name: "Perplexity", category: "search", envAllOf: ["PERPLEXITY_API_KEY"], capabilities: ["Web-Recherche", "Quellenbasierte Antworten"], setupUrl: "https://www.perplexity.ai/settings/api", boundary: "Quellen und Aktualität in Antworten ausweisen." },
   { id: "ops-observability", name: "Observability Hub", category: "observability", envAllOf: ["METRICS_TOKEN"], capabilities: ["Prometheus Metrics", "Grafana", "Loki", "Tempo", "Faro"], boundary: "Metriken und Logs authentifizieren; PII und Tokens redigieren." },
+  // OS v5 Update — autonome Integration neuer APIs/Tools/Features/Plugins.
+  // Alle Eintraege sind rein deklarativ (Env-Namen + Capabilities);
+  // sie erzeugen keine kostenpflichtigen Ressourcen und keine Live-Calls.
+  { id: "api-stripe-billing", name: "Stripe Billing API", category: "payments", envAllOf: ["STRIPE_SECRET_KEY"], capabilities: ["Checkout Sessions", "Subscriptions", "Invoices", "Metering"], setupUrl: "https://dashboard.stripe.com/apikeys", boundary: "Live-Zahlungen nur nach expliziter Freigabe; Test-Keys zuerst." },
+  { id: "api-digistore24", name: "Digistore24 API", category: "commerce", envAllOf: ["DIGISTORE24_API_KEY"], capabilities: ["Produkt-Sync", "Affiliate-Katalog", "IPN"], setupUrl: "https://www.digistore24.com/app/api_keys", boundary: "Produkt-Anlagen bleiben awaiting_approval bis zur manuellen Freigabe." },
+  { id: "api-github", name: "GitHub API", category: "developer", envAnyOf: ["ADMIN_GITHUB_TOKEN", "GITHUB_TOKEN"], capabilities: ["Repositories", "Issues", "Pull Requests", "Actions"], setupUrl: "https://github.com/settings/tokens", boundary: "Schreibzugriff nur auf freigegebene Repositories." },
+  { id: "api-perplexity-search", name: "Perplexity Search API", category: "search", envAllOf: ["PERPLEXITY_API_KEY"], capabilities: ["Web-Recherche", "Quellenbasierte Antworten", "Trend-Signale"], setupUrl: "https://www.perplexity.ai/settings/api", boundary: "Quellen und Aktualitaet in Antworten ausweisen." },
+  { id: "tool-keyless-search", name: "Keyless Search (Built-in)", category: "developer", builtin: true, capabilities: ["Web-Suche ohne Key", "Fallback wenn Perplexity fehlt"], boundary: "Offline-/Rate-Limits des freien Dienstes beachten; keine Garantie." },
+  { id: "feature-product-autopilot", name: "Product Autopilot (Built-in)", category: "commerce", builtin: true, capabilities: ["Ideenkatalog-Sync", "Digistore24-Produktanlage", "Katalog-Update"], boundary: "Neue Produkte bleiben awaiting_approval bis zur Freigabe." },
+  { id: "feature-governor-os", name: "Governor OS (Built-in)", category: "developer", builtin: true, capabilities: ["7-Agenten-Hierarchie", "Mission Builder", "Kill-Switch", "Human Approval"], boundary: "Freigaben und Notfall-Abschaltung bleiben menschlich." },
+  { id: "plugin-skill-catalog", name: "Skill Plugins (Built-in)", category: "developer", builtin: true, capabilities: ["Agent-Vorschlaege", "Code-Diff-Pruefung", "CI-Qualitaetspruefung"], boundary: "Plugins arbeiten nur im freigegebenen Repository; keine externen Writes." },
+  { id: "plugin-mcp-remote", name: "MCP Remote Tools", category: "mcp", envAllOf: ["MCP_SERVER_URL"], capabilities: ["Tool-Discovery", "Streamable HTTP", "SSE-Fallback"], boundary: "Tool-Ausfuehrung nur ueber Grants, Approval und Audit." },
 ];
 
 function present(env: Record<string, string | undefined>, key: string): boolean {

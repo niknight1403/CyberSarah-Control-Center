@@ -45,10 +45,45 @@ import { digistore24Router } from "./digistore24";
 import { apiKeysRouter } from "./api-keys-router";
 import { trendRevenueRouter } from "./trend-revenue-bridge";
 import { pillarsRouter } from "./pillars-router";
-import { haraRouter, saasRouter, crossSellRouter, expansionRouter, subscriptionManagementRouter, revenueTradingRouter } from "./revenue-command-router";
+import { haraRouter, saasRouter, crossSellRouter, expansionRouter, subscriptionManagementRouter } from "./revenue-command-router";
 import { revenueAutopilotRouter } from "./revenue-autopilot-router";
 import { controlCenterAutopilotRouter } from "./control-center-autopilot-router";
 import { revenueOsV2Router } from "./revenue-os-v2-router";
+import { governorRouter } from "./governor-router";
+import { missionRouter } from "./mission-router";
+import { revenueModulesRouter } from "./revenue-modules-router";
+import { influencerFactoryRouter } from "./influencer-factory-router";
+import { agentConversationsRouter } from "./agent-conversations-router";
+import { decisionKnowledgeRouter } from "./decision-knowledge-router";
+import { humanApprovalRouter } from "./human-approval-router";
+import { riskRouter } from "./risk-router";
+import { freeRouterHunterRouter } from "./free-router-hunter-router";
+import { productCatalogRouter } from "./product-catalog-router";
+import { integrationHubRouter } from "./integration-hub-router";
+import { autonomousOpsRouter } from "./autonomous-ops-router";
+import { reachAffinityRouter } from "./reach-affinity-router";
+import { freeRevenueDiscoveryRouter } from "./free-revenue-discovery-router";
+import { influencerOrderAutomationRouter } from "./influencer-order-automation-router";
+import { missionTemplatesRouter } from "./mission-templates-router";
+import { revenueAnalyticsRouter } from "./revenue-analytics-router";
+import { factoryPublishingRouter } from "./factory-publishing-router";
+import { conversationModerationRouter } from "./conversation-moderation-router";
+import { decisionWorkflowRouter } from "./decision-workflow-router";
+import { approvalSlaRouter } from "./approval-sla-router";
+import { riskAuditRouter } from "./risk-audit-router";
+import { routerHealthRouter } from "./router-health-router";
+import { catalogPricingRouter } from "./catalog-pricing-router";
+import { opsReportingRouter } from "./ops-reporting-router";
+import { missionAnalyticsRouter } from "./mission-analytics-router";
+import { revenueForecastRouter } from "./revenue-forecast-router";
+import { influencerLearningAutoRouter } from "./influencer-learning-auto-router";
+import { publishingSchedulerRouter } from "./publishing-scheduler-router";
+import { productLifecycleRouter } from "./product-lifecycle-router";
+import { mcpMarketplaceRouter } from "./mcp-marketplace-router";
+import { keyRotationHealthRouter } from "./key-rotation-health-router";
+import { pushAlertsRouter } from "./push-alerts-router";
+import { backupDrRouter } from "./backup-dr-router";
+import { releaseAutomationRouter } from "./release-automation-router";
 import { revenueIntegrationsRouter } from "./revenue-integrations-router";
 import { growthNetworkRouter } from "./growth-network-router";
 import { facelessChannelRouter } from "./faceless-channel-router";
@@ -108,10 +143,44 @@ export const appRouter = router({
   crossSell: crossSellRouter,
   expansion: expansionRouter,
   subscriptionManagement: subscriptionManagementRouter,
-  revenueTrading: revenueTradingRouter,
   revenueAutopilot: revenueAutopilotRouter,
   controlCenterAutopilot: controlCenterAutopilotRouter,
   revenueOsV2: revenueOsV2Router,
+  governor: governorRouter,
+  mission: missionRouter,
+  revenueModules: revenueModulesRouter,
+  influencerFactory: influencerFactoryRouter,
+  agentConversations: agentConversationsRouter,
+  decisionKnowledge: decisionKnowledgeRouter,
+  humanApproval: humanApprovalRouter,
+  risk: riskRouter,
+  freeRouterHunter: freeRouterHunterRouter,
+  productCatalog: productCatalogRouter,
+  integrationHub: integrationHubRouter,
+  autonomousOps: autonomousOpsRouter,
+  reachAffinity: reachAffinityRouter,
+  freeRevenueDiscovery: freeRevenueDiscoveryRouter,
+  influencerOrderAutomation: influencerOrderAutomationRouter,
+  missionTemplates: missionTemplatesRouter,
+  revenueAnalytics: revenueAnalyticsRouter,
+  factoryPublishing: factoryPublishingRouter,
+  conversationModeration: conversationModerationRouter,
+  decisionWorkflow: decisionWorkflowRouter,
+  approvalSla: approvalSlaRouter,
+  riskAudit: riskAuditRouter,
+  routerHealth: routerHealthRouter,
+  catalogPricing: catalogPricingRouter,
+  opsReporting: opsReportingRouter,
+  missionAnalytics: missionAnalyticsRouter,
+  revenueForecast: revenueForecastRouter,
+  influencerLearningAuto: influencerLearningAutoRouter,
+  publishingScheduler: publishingSchedulerRouter,
+  productLifecycle: productLifecycleRouter,
+  mcpMarketplace: mcpMarketplaceRouter,
+  keyRotationHealth: keyRotationHealthRouter,
+  pushAlerts: pushAlertsRouter,
+  backupDr: backupDrRouter,
+  releaseAutomation: releaseAutomationRouter,
   growthNetwork: growthNetworkRouter,
   revenueIntegrations: revenueIntegrationsRouter,
   facelessChannel: facelessChannelRouter,

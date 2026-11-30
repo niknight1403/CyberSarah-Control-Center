@@ -69,8 +69,9 @@ export default function TabLayout() {
         <Tabs.Screen
           name="business"
           options={{
-            title: "Business",
-            href: null,
+            title: "Revenue",
+            // OS v5 Etappe 3 (Design C): Revenue-Tab sichtbar, kein toter Platzhalter.
+            href: "/(tabs)/business",
             tabBarIcon: ({ color, focused }) => (
               <GlassTabIcon focused={focused} accent="blue"><IconSymbol size={22} name="chart.bar.fill" color={color} /></GlassTabIcon>
             ),
@@ -112,6 +113,18 @@ export default function TabLayout() {
             href: null,
             tabBarIcon: ({ color, focused }) => (
               <GlassTabIcon focused={focused} accent="blue"><IconSymbol size={22} name="wand.and.stars" color={color} /></GlassTabIcon>
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="conversations"
+          options={{
+            title: "Agenten",
+            // OS v5 Etappe 3 (Design C): Agent Conversations + Chat Graph, versteckt
+            // im Drawer erreichbar, kein eigener Tab (5 Tabs bleiben kanonisch).
+            href: null,
+            tabBarIcon: ({ color, focused }) => (
+              <GlassTabIcon focused={focused} accent="magenta"><IconSymbol size={22} name="message.fill" color={color} /></GlassTabIcon>
             ),
           }}
         />

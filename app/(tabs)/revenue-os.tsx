@@ -13,7 +13,7 @@ import { glassPalette, glassSurface } from "@/lib/design/future-glass";
 import { INFLUENCER_PERSONAS, type InfluencerPersonaId, type InfluencerPlatform } from "@/lib/influencer-persona-logic";
 import { trpc } from "@/lib/trpc";
 
-type Section = "influencer" | "hara" | "saas" | "loop" | "trading";
+type Section = "influencer" | "hara" | "saas" | "loop";
 type Accent = "cyan" | "purple" | "magenta" | "blue" | "green" | "amber";
 
 const PERSONA_ACCENTS: Record<InfluencerPersonaId, Accent> = {
@@ -25,7 +25,6 @@ const SECTIONS: { key: Section; label: string; icon: string; accent: "cyan" | "p
   { key: "hara", label: "HARA", icon: "⚡", accent: "purple" },
   { key: "saas", label: "SaaS", icon: "▦", accent: "magenta" },
   { key: "loop", label: "Loop Revenue", icon: "↻", accent: "blue" },
-  { key: "trading", label: "Micro Trading", icon: "⌁", accent: "green" },
 ];
 
 const PLATFORMS: { value: InfluencerPlatform; label: string }[] = [
@@ -176,16 +175,10 @@ function LoopSection() {
   ]} onPress={() => scan.mutate()} /><AutonomousDraftsCard kinds={["revenue-loop"]} revenueHubs={["loop"]} accent="blue" /></>;
 }
 
-function TradingSection() {
-  const q = trpc.revenueTrading.overview.useQuery(undefined, { retry: false });
-  return <><FeatureCard accent="green" title="Micro Trading" subtitle="Live-Marktbeobachtung, keine Orderausführung" body="Live-Kurse kommen aus Binance mit Kraken-Fallback. Kein Broker-Zugriff über diesen Bildschirm." cta="Trading-Analyse öffnen" status={q.isError ? "nicht verbunden" : q.isLoading ? "lädt" : "Marktdaten"} loading={q.isLoading} error={q.error?.message} metrics={[metric("Datenstatus", q.data?.status ?? "—")]} details={q.data?.status === "ok" ? q.data.tickers.map(t => `${t.symbol}: ${t.priceUsd.toLocaleString("de-DE")} USD (${t.changePercent.toFixed(2)} %)`) : q.data?.error ? [q.data.error] : undefined} onPress={() => router.push("/micro-trading" as never)} /><AutonomousDraftsCard kinds={["revenue-loop"]} revenueHubs={["trading"]} accent="green" /></>;
-}
-
 function OtherSection({ section }: { section: Exclude<Section, "influencer"> }) {
   if (section === "hara") return <HaraSection />;
   if (section === "saas") return <SaasSection />;
-  if (section === "loop") return <LoopSection />;
-  return <TradingSection />;
+  return <LoopSection />;
 }
 
 export default function RevenueOsScreen() {

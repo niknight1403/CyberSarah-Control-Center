@@ -21,13 +21,13 @@ import {
 describe("data-hub-logic (Sprint 90)", () => {
   it("routes Business-Prompts an den zustaendigen Sub-Agenten", () => {
     expect(classifyBusinessDomain("Zeige meine heutigen Einnahmen")).toBe("revenue");
-    expect(classifyBusinessDomain("Wie ist der Bitcoin-Kurs gerade?")).toBe("trading");
+    expect(classifyBusinessDomain("Wie ist der Bitcoin-Kurs gerade?")).toBe("general");
     expect(classifyBusinessDomain("Wie laeuft die Kampagne / Konversionsrate?")).toBe("analytics");
     expect(classifyBusinessDomain("Wie viele Kunden haben wir im CRM?")).toBe("crm");
     expect(classifyBusinessDomain("Poste die Content-Idee auf Instagram")).toBe("content");
     expect(classifyBusinessDomain("Erklaere mir Exponentialfunktionen")).toBe("general");
-    // Revenue schlaegt Trading (Einnahmen-Frage geht an den Revenue-Agenten)
-    expect(classifyBusinessDomain("Einnahmen aus BTC-Verkaeufen anzeigen")).toBe("revenue");
+    // Revenue schlaegt Analytics (Einnahmen-Frage geht an den Revenue-Agenten)
+    expect(classifyBusinessDomain("Einnahmen aus Kampagnen anzeigen")).toBe("revenue");
   });
 
   it("normalisiert Binance-Ticker deterministisch und verwirft Muell", () => {
@@ -60,10 +60,9 @@ describe("data-hub-logic (Sprint 90)", () => {
     expect(isRetryableStatus(401)).toBe(false);
   });
 
-  it("kennt genau die acht Business-Tools und formatiert deren Ergebnisse (Sprint 93 + 114 + 138)", () => {
+  it("kennt genau die sieben Business-Tools und formatiert deren Ergebnisse (Sprint 93 + 114 + 138; OS v5 Etappe 1 ohne get_crypto_prices)", () => {
     expect(BUSINESS_TOOL_NAMES).toEqual([
       "get_revenue_metrics",
-      "get_crypto_prices",
       "get_analytics_overview",
       "get_crm_contacts",
       "get_content_channels_status",
@@ -71,24 +70,20 @@ describe("data-hub-logic (Sprint 90)", () => {
       "get_revenue_os_overview",
       "get_provider_status",
     ]);
-    expect(isBusinessToolName("get_crypto_prices")).toBe(true);
+    expect(isBusinessToolName("get_crypto_prices")).toBe(false);
     expect(isBusinessToolName("delete_repo")).toBe(false);
 
     expect(formatBusinessResult("get_revenue_metrics", { status: "not-configured" })).toMatch(/STRIPE_SECRET_KEY/);
     expect(
       formatBusinessResult("get_revenue_metrics", { status: "ok", totalBalanceEur: 1248.32, revenueLast24hEur: 99.5, activeSubscriptions: 7 }),
     ).toContain("1.248,32 €");
-    expect(formatBusinessResult("get_crypto_prices", { tickers: [] })).toMatch(/nicht verfuegbar/);
-    expect(
-      formatBusinessResult("get_crypto_prices", { tickers: [{ symbol: "BTCUSDT", priceUsd: 60000, changePercent: -2, fetchedAt: "" }] }),
-    ).toContain("BTC: 60.000,00 $");
     expect(formatBusinessResult("get_analytics_overview", { modules: ["Router-Health"] })).toContain("Router-Health");
   });
 
   it("erweitert den Sub-Agenten-Routing um GA4-, CRM-, Content- und KI-Prompts (Sprint 93)", () => {
     expect(classifyBusinessDomain("Hole die GA4-Zahlen der letzten Woche")).toBe("analytics");
     expect(classifyBusinessDomain("Recherchiere den Trend mit Perplexity")).toBe("content");
-    expect(classifyBusinessDomain("Wie steht der Kurs auf Kraken?")).toBe("trading");
+    expect(classifyBusinessDomain("Wie steht der Kurs auf Kraken?")).toBe("general");
   });
 
   it("formatiert GA4-Ergebnisse mit Konversionsrate und Nicht-Konfiguriert-Hinweis", () => {
