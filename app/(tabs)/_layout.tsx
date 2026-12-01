@@ -125,6 +125,16 @@ export default function TabLayout() {
           }}
         />
         <Tabs.Screen
+          name="admin-users"
+          options={{
+            title: "Rollen",
+            href: null, // Block 2: erreichbar ueber den NavDrawer, nicht in der Leiste
+            tabBarIcon: ({ color, focused }) => (
+              <GlassTabIcon focused={focused} accent="purple"><IconSymbol size={22} name="person.crop.circle" color={color} /></GlassTabIcon>
+            ),
+          }}
+        />
+        <Tabs.Screen
           name="decisions"
           options={{
             title: "Entscheidungen",
