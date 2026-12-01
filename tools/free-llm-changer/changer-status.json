@@ -1,5 +1,5 @@
 {
-  "stand": "2026-11-30T23:59:52",
+  "stand": "2026-12-01T15:48:09",
   "aktiv": "groq",
   "aktiv_name": "Groq Free Tier",
   "endpunkt": "https://api.groq.com/openai/v1",
@@ -8,9 +8,9 @@
     {
       "id": "gemini",
       "status": "NICHT KONFIGURIERT/ERREICHBAR",
-      "http_status": null,
+      "http_status": 503,
       "modell": "gemma-4-31b-it",
-      "detail": "000 gemma-4-31b-it",
+      "detail": "503 gemma-4-31b-it",
       "hinweis": null
     },
     {
@@ -33,8 +33,8 @@
       "id": "openrouter",
       "status": "LIMIT ERREICHT",
       "http_status": 429,
-      "modell": "particle-ai/particle-1:free",
-      "detail": "429 particle-ai/particle-1:free",
+      "modell": "liquid/lfm-3-1.7b:free",
+      "detail": "429 liquid/lfm-3-1.7b:free",
       "hinweis": "Changer rotiert weiter"
     },
     {
