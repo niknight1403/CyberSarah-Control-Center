@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { desc, eq, like } from "drizzle-orm";
+import { and, desc, eq, like, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { modelRouterSettings } from "../drizzle/schema";
@@ -132,4 +132,18 @@ export async function getCxCaseById(id: string): Promise<CxCaseRecord | null> {
     .where(eq(modelRouterSettings.key, `${KEY_PREFIX}${id}`))
     .limit(1);
   return row ? parseCxCaseRecord(row.value, id) : null;
+}
+
+/** Filter at the database, before limiting results; retain strict record validation. */
+export async function listCxQualityEvents(limit = 50): Promise<CxCaseRecord[]> {
+  const db = await getDb();
+  if (!db) throw new Error("CX-Qualitätsqueue nicht verfügbar: Datenbank nicht verfügbar.");
+  const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
+  const marker = JSON.stringify({ triage: { escalationReasons: ["potential_gxp_quality_event"] } });
+  const rows = await db.select({ value: modelRouterSettings.value })
+    .from(modelRouterSettings)
+    .where(and(like(modelRouterSettings.key, `${KEY_PREFIX}%`), sql`${modelRouterSettings.value} @> ${marker}::jsonb`))
+    .orderBy(desc(modelRouterSettings.updatedAt))
+    .limit(safeLimit);
+  return rows.map(row => parseCxCaseRecord(row.value));
 }

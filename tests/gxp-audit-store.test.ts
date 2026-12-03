@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GXP_AUDIT_GENESIS_HASH, hashGxpAuditEvent } from "../lib/gxp-audit-logic";
+import { GXP_AUDIT_GENESIS_HASH, hashGxpAuditEvent, type GxpAuditChainRow } from "../lib/gxp-audit-logic";
 
 const mocks = vi.hoisted(() => ({
   getDb: vi.fn(),
@@ -142,5 +142,33 @@ describe("GxP audit persistence boundary", () => {
       latestHash: validFirst.eventHash,
     });
     expect(GXP_AUDIT_VERIFY_BATCH_SIZE).toBe(500);
+  });
+});
+
+
+describe("GxP audit paging regression", () => {
+  it("verifies the captured chain across a full page boundary", async () => {
+    const rows: GxpAuditChainRow[] = [];
+    let previousHash = GXP_AUDIT_GENESIS_HASH;
+    for (let id = 1; id <= GXP_AUDIT_VERIFY_BATCH_SIZE + 1; id++) {
+      const row = { id, actorUserId: 7, framework: "GMP", activity: "quality_event",
+        assessmentStatus: "blocked", missingControls: [], eventPayload: {},
+        previousHash, createdAt: new Date("2026-11-21T00:00:00.000Z"), eventHash: "" };
+      row.eventHash = hashGxpAuditEvent(row);
+      rows.push(row);
+      previousHash = row.eventHash;
+    }
+    const head = queryChain();
+    head.limit = vi.fn().mockResolvedValue([{ id: rows.length }]);
+    const pages = queryChain();
+    pages.limit = vi.fn().mockResolvedValueOnce(rows.slice(0, GXP_AUDIT_VERIFY_BATCH_SIZE))
+      .mockResolvedValueOnce(rows.slice(GXP_AUDIT_VERIFY_BATCH_SIZE));
+    mocks.getDb.mockResolvedValue({ select: vi.fn().mockReturnValueOnce(head).mockReturnValue(pages) });
+    await expect(verifyGxpAuditChain()).resolves.toMatchObject({
+      valid: true, checkedEvents: rows.length, latestHash: previousHash, brokenAtId: null,
+    });
+    expect(pages.limit).toHaveBeenCalledTimes(2);
+    expect(pages.limit).toHaveBeenNthCalledWith(1, GXP_AUDIT_VERIFY_BATCH_SIZE);
+    expect(pages.limit).toHaveBeenNthCalledWith(2, GXP_AUDIT_VERIFY_BATCH_SIZE);
   });
 });

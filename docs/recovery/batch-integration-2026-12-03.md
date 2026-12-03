@@ -31,3 +31,10 @@ Base: `9476f71f8a40091667b3b66a7a0f6e21baca88f3`. All 48 original open PRs inven
 ## EAS and test limitations
 Removed an empty invalid .eas workflow. Legacy external project bindings under @niko1403 are not controlled by this Git branch. They may keep reporting an external error and must be disconnected or correctly reconfigured outside this repo. No EAS build or paid resource is requested. Real Android build remains the existing Gradle workflow, not a no-op status.
 Local shell DNS resolution for github.com failed; no local clone or complete local npm/PG run possible. GitHub Git objects used to assemble the candidate. Existing main CI passed before staging. Candidate must pass CI and live readiness; no main merge, PR closure, release or APK is authorized by this document alone.
+
+## Follow-up batch verification
+At candidate 2e11ae6e: CI, Content Pipeline Gate, Gitleaks, Secret Hygiene, Web Build, Android Debug APK, Storage Security and Observability passed. Revenue readiness still failed because its DB and bridge could not be reached; SSH absence was correctly marked skipped. Render preflight reported missing DEPLOY_TOKEN and JWT_SECRET. Production integrations audit reported missing Resend DNS and TikTok invalid_client. No gate suppressed.
+- #328: carry the multi-page audit regression into the isolated test suite rather than introduce a mutable production test seam.
+- #226: current package manifest has no Redis dependency; newer catalog tests enumerate the live package IDs and PostgreSQL fixture already covers source_draft_id. Add missing login/checkout round-trip test; do not restore obsolete lockfile.
+- #165: preserve the newer meter implementation including exhausted-lease recovery and queue health; align roadmap, no dispatch enabled.
+- #322 partial: integrate draft-only quality signal detection and a bounded administrator quality queue using existing validated CX records. Legacy weaker settings-table audit endpoint not adopted; assessment remains on the existing append-only GxP path. Regulatory validation is not claimed.

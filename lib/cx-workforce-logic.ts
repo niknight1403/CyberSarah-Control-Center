@@ -1,3 +1,5 @@
+import { detectGxpQualitySignal } from "./gxp-policy-logic";
+
 export type CxCategory =
   | "billing"
   | "refund"
@@ -84,6 +86,9 @@ export function triageCxRequest(input: CxTriageInput): CxTriageResult {
   const matched = security ? securityMatches.length : hits[0]?.matches.length ?? 0;
   const confidence = category === "general" ? 0.35 : Math.min(0.95, 0.55 + matched * 0.12);
   const escalationReasons = includesAny(text, ESCALATION_TERMS);
+  if (detectGxpQualitySignal({ subject, message }).potentialQualityEvent) {
+    escalationReasons.push("potential_gxp_quality_event");
+  }
   const sensitive = security || category === "refund" || category === "complaint" || escalationReasons.length > 0;
   const priority: CxPriority = security ? "critical"
     : sensitive || category === "technical" ? "high"

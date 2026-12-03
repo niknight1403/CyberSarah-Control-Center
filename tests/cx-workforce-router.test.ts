@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   describeHubspotEnv: vi.fn(),
   getCxHubspotSnapshot: vi.fn(),
   listCxCases: vi.fn(),
+  listCxQualityEvents: vi.fn(),
   saveCxCase: vi.fn(),
 }));
 
@@ -15,6 +16,7 @@ vi.mock("../server/cx-workforce-hubspot", () => ({
 }));
 vi.mock("../server/cx-workforce-store", () => ({
   listCxCases: mocks.listCxCases,
+  listCxQualityEvents: mocks.listCxQualityEvents,
   saveCxCase: mocks.saveCxCase,
 }));
 
@@ -159,5 +161,23 @@ describe("CX workforce router access and operations", () => {
     await expect(cxWorkforceRouter.createCaller(adminContext).batchPreview({
       requests: Array.from({ length: 51 }, () => ({ message: "Kurze Frage." })),
     })).rejects.toThrow();
+  });
+});
+
+
+describe("quality signal escalation", () => {
+  it("routes a potential quality event for human review, never automatic disposition", async () => {
+    const caller = cxWorkforceRouter.createCaller(adminContext);
+    const result = await caller.previewTriage({ message: "Wir melden einen Produktmangel und eine Abweichung." });
+    expect(result.humanReviewRequired).toBe(true);
+    expect(result.escalationReasons).toContain("potential_gxp_quality_event");
+    expect(result.automationMode).toBe("draft_only");
+  });
+  it("restricts the quality queue to admins and bounds the database query", async () => {
+    mocks.listCxQualityEvents.mockResolvedValue([]);
+    await expect(cxWorkforceRouter.createCaller(userContext).qualityEventQueue()).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(cxWorkforceRouter.createCaller(adminContext).qualityEventQueue({ limit: 12 })).resolves.toEqual([]);
+    expect(mocks.listCxQualityEvents).toHaveBeenLastCalledWith(12);
+    await expect(cxWorkforceRouter.createCaller(adminContext).qualityEventQueue({ limit: 101 })).rejects.toThrow();
   });
 });
