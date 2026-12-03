@@ -82,7 +82,7 @@ function isSubscriptionObject(value: unknown): value is StripeSubscriptionLike &
 }
 
 /** Liest ausschliesslich gueltige, widerspruchsfreie Abonnementreferenzen. */
-function invoiceSubscriptionId(value: unknown): string | null {
+export function invoiceSubscriptionId(value: unknown): string | null {
   const record = (input: unknown): Record<string, unknown> | null =>
     typeof input === "object" && input !== null && !Array.isArray(input)
       ? input as Record<string, unknown>
