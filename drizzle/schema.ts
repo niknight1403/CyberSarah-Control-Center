@@ -1072,3 +1072,29 @@ export const tenantApiKeys = pgTable(
 
 export type TenantApiKeyRow = typeof tenantApiKeys.$inferSelect;
 export type InsertTenantApiKeyRow = typeof tenantApiKeys.$inferInsert;
+
+/**
+ * Block 2 (Multi-Tenancy) — Rollenverwaltung: jede Rollenaenderung wird
+ * protokolliert (wer, wen, von welcher Rolle zu welcher, wann, mit welcher
+ * Begruendung). Damit ist die Rechtevergabe nachvollziehbar, ohne dass
+ * personenbezogene Daten in Logdateien landen.
+ */
+export const roleChangeAudit = pgTable(
+  "role_change_audit",
+  {
+    id: serial("id").primaryKey(),
+    actorOpenId: varchar("actorOpenId", { length: 64 }).notNull(),
+    targetUserId: integer("targetUserId").notNull(),
+    targetOpenId: varchar("targetOpenId", { length: 64 }).notNull(),
+    fromRole: userRole("fromRole").notNull(),
+    toRole: userRole("toRole").notNull(),
+    reason: text("reason"),
+    createdAt: timestamp("createdAt", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("role_change_audit_target_idx").on(table.targetUserId),
+    index("role_change_audit_created_idx").on(table.createdAt),
+  ],
+);
+
+export type RoleChangeAuditRow = typeof roleChangeAudit.$inferSelect;

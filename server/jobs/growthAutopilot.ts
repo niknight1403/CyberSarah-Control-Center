@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { sql } from "drizzle-orm";
 import { getDb } from "../db";
+import { nonOverlappingTick, parseGrowthMinimumClicks } from "../../lib/revenue-worker-logic";
 
 /**
  * Conservative growth autopilot.
@@ -10,7 +11,6 @@ import { getDb } from "../db";
  */
 const HOUR_MS = 60 * 60 * 1000;
 const ENABLED = process.env.GROWTH_AUTOPILOT_ENABLED === "1";
-const MIN_CLICKS = Math.max(1, Number(process.env.GROWTH_AUTOPILOT_MIN_CLICKS ?? 50));
 
 type Daily = { clicks: number | string; conversions: number | string; revenueCents: number | string };
 type Funnel = { status: string; campaigns: number | string; views: number | string; clicks: number | string };
@@ -25,6 +25,7 @@ async function runOnce(): Promise<void> {
     console.info("[GrowthAutopilot] disabled; set GROWTH_AUTOPILOT_ENABLED=1 to enable proposal generation.");
     return;
   }
+  const minClicks = parseGrowthMinimumClicks(process.env.GROWTH_AUTOPILOT_MIN_CLICKS);
   const db = await getDb();
   if (!db) throw new Error("GrowthAutopilot requires the application database");
 
@@ -47,7 +48,7 @@ async function runOnce(): Promise<void> {
   const active = funnels.reduce((sum, row) => sum + (String(row.status).toLowerCase() === "active" ? numeric(row.campaigns) : 0), 0);
 
   const proposals: Array<{ key: string; kind: string; title: string; rationale: string; evidence: Record<string, number> }> = [];
-  if (clicks >= MIN_CLICKS && conversions === 0) {
+  if (clicks >= minClicks && conversions === 0) {
     proposals.push({
       key: "funnel-zero-conversion-7d",
       kind: "growth_funnel_diagnosis",
@@ -56,7 +57,7 @@ async function runOnce(): Promise<void> {
       evidence: { clicks7d: clicks, conversions7d: conversions, revenueCents7d: revenueCents },
     });
   }
-  if (clicks >= MIN_CLICKS && conversions > 0 && conversionRate < 0.01) {
+  if (clicks >= minClicks && conversions > 0 && conversionRate < 0.01) {
     proposals.push({
       key: "funnel-low-conversion-7d",
       kind: "growth_funnel_review",
@@ -75,15 +76,18 @@ async function runOnce(): Promise<void> {
     });
   }
 
+  let proposalsCreated = 0;
   for (const proposal of proposals) {
-    await db.execute(sql`INSERT INTO revenue_jobs (dedupe_key, kind, status, payload)
+    const inserted = await db.execute(sql`INSERT INTO revenue_jobs (dedupe_key, kind, status, payload)
       VALUES (${`growth-autopilot:${proposal.key}`}, ${proposal.kind}, 'pending_approval',
         ${JSON.stringify({ title: proposal.title, rationale: proposal.rationale, evidence: proposal.evidence, requiresHumanApproval: true, generatedAt: new Date().toISOString() })}::jsonb)
-      ON CONFLICT (dedupe_key) DO NOTHING`);
+      ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`);
+    proposalsCreated += ((inserted as unknown as { rows?: unknown[] }).rows ?? []).length;
   }
   console.info("[GrowthAutopilot] cycle complete", {
     mode: "proposal-only",
-    proposalsCreated: proposals.length,
+    proposalsCreated,
+    proposalsEvaluated: proposals.length,
     clicks7d: clicks,
     conversions7d: conversions,
     activeCampaigns: active,
@@ -92,10 +96,10 @@ async function runOnce(): Promise<void> {
 
 async function main() {
   console.info(`[GrowthAutopilot] started; enabled=${ENABLED}; interval=1h; actions=proposal-only`);
-  const tick = async () => {
+  const tick = nonOverlappingTick(async () => {
     try { await runOnce(); }
     catch (error) { console.error("[GrowthAutopilot] cycle failed:", error instanceof Error ? error.message : "unknown"); }
-  };
+  });
   await tick();
   setInterval(() => { void tick(); }, HOUR_MS);
 }

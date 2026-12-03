@@ -9,6 +9,7 @@ import { featuresRouter } from "./features-router";
 import { appStatusRouter } from "./app-status-router";
 import { villaforgeRouter } from "./villaforge-router";
 import { adminRouter } from "./admin-router";
+import { adminUsersRouter } from "./admin-users-router";
 import { dataHubRouter } from "./data-hub";
 import { memoryRouter } from "./memory-router";
 import { meteringRouter } from "./metering-router";
@@ -77,6 +78,7 @@ export const appRouter = router({
   appStatus: appStatusRouter,
   villaforge: villaforgeRouter,
   admin: adminRouter,
+  adminUsers: adminUsersRouter,
   dataHub: dataHubRouter,
   memory: memoryRouter,
   metering: meteringRouter,

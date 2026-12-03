@@ -4,8 +4,8 @@
  * Die Entscheidung selbst liegt getestet in lib/stripe-event-idempotency-logic.
  * Dieser Baustein schreibt die Belege in Postgres, damit Neustart und parallele
  * Instanzen dieselbe Zustellung nicht doppelt verarbeiten. Faellt die Datenbank
- * aus, wird das ehrlich als "unbekannt" behandelt und der Aufrufer entscheidet
- * mit seinem In-Memory-Fallback weiter.
+ * aus, wird das ehrlich als "unbekannt" behandelt; der produktive Aufrufer
+ * muss die Zustellung zur Wiederholung ablehnen.
  */
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { getDb } from "./db";
@@ -86,13 +86,14 @@ export async function claimStripeWebhookEvent(event: IncomingWebhookEvent): Prom
 
   await pruneStripeWebhookEvents(db, nowMs);
 
-  if (outOfOrder) {
-    // Beleg anlegen, aber niemals anwenden.
-    await completeStripeWebhookEvent(event.eventId, "stale_out_of_order");
-    return { available: true, decision: "stale_out_of_order" };
+  if (claimedRow) {
+    if (outOfOrder) {
+      // Only the owner of the claim may complete it.
+      await completeStripeWebhookEvent(event.eventId, "stale_out_of_order");
+      return { available: true, decision: "stale_out_of_order" };
+    }
+    return { available: true, decision: "process" };
   }
-
-  if (claimedRow) return { available: true, decision: "process" };
 
   // Claim verloren: Zustand neu lesen und ehrlich entscheiden.
   const [priorRow] = await db
@@ -114,7 +115,12 @@ export async function claimStripeWebhookEvent(event: IncomingWebhookEvent): Prom
         eq(stripeWebhookEvents.receivedAt, priorRow?.receivedAt ?? now),
       ))
       .returning({ eventId: stripeWebhookEvents.eventId });
-    return { available: true, decision: taken.length > 0 ? "process" : "concurrent_retry" };
+    if (!taken.length) return { available: true, decision: "concurrent_retry" };
+    if (outOfOrder) {
+      await completeStripeWebhookEvent(event.eventId, "stale_out_of_order");
+      return { available: true, decision: "stale_out_of_order" };
+    }
+    return { available: true, decision: "process" };
   }
 
   return { available: true, decision };

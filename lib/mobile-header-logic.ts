@@ -21,6 +21,7 @@ export const MOBILE_HEADER_ROUTES: Readonly<Record<string, MobileHeader>> = {
   "/decisions": { title: "Entscheidungen", subtitle: "Entscheidungsverlauf & Nachweise" },
   "/cyber-terminal": { title: "Terminal", subtitle: "Entwicklung & Diagnose" },
   "/loop-engineering": { title: "Loop Engineering", subtitle: "Autonome Entwicklungszyklen" },
+  "/admin-users": { title: "Rollen & Zugriff", subtitle: "Administratoren, Konten & Audit" },
 };
 
 const FALLBACK_HEADER: MobileHeader = { title: "CyberSarah", subtitle: "AI Control Center" };

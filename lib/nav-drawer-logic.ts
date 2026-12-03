@@ -7,7 +7,8 @@ export type DrawerRoute =
   | "/revenue-os" | "/micro-trading" | "/loop-engineering" | "/focus"
   | "/ideas" | "/decisions" | "/superagent" | "/designer" | "/plugins"
   | "/meetings" | "/cyber-terminal" | "/agent" | "/preview" | "/quality"
-  | "/" | "/memory" | "/data" | "/settings" | "/ai-influenza-team" | "/cyber-dashboard";
+  | "/" | "/memory" | "/data" | "/settings" | "/ai-influenza-team" | "/cyber-dashboard"
+  | "/admin-users";
 
 export type DrawerGroup = "overview" | "growth" | "revenue" | "agent" | "system";
 
@@ -45,6 +46,7 @@ export const DRAWER_ITEMS: readonly DrawerItem[] = [
   { route: "/preview", title: "Vorschau", icon: "play.rectangle.fill", group: "system", keywords: ["vorschau", "website", "testen"] },
   { route: "/quality", title: "Qualität & Builds", icon: "chart.bar.fill", group: "system", keywords: ["apk", "android", "build", "tests", "release"] },
   { route: "/cyber-terminal", title: "Terminal", icon: "chevron.left.forwardslash.chevron.right", group: "system", keywords: ["logs", "diagnose", "terminal"] },
+  { route: "/admin-users", title: "Rollen & Zugriff", icon: "person.crop.circle", group: "system", keywords: ["rollen", "rechte", "admin", "nutzer", "zugriff", "team"] },
   { route: "/account", title: "Konto & Einstellungen", icon: "person.crop.circle", group: "system", keywords: ["profil", "einstellungen", "konto"] },
 ] as const;
 
