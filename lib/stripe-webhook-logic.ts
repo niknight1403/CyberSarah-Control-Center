@@ -81,6 +81,28 @@ function isSubscriptionObject(value: unknown): value is StripeSubscriptionLike &
   return typeof candidate.id === "string" && typeof candidate.status === "string" && customerOk;
 }
 
+/** Liest ausschliesslich gueltige, widerspruchsfreie Abonnementreferenzen. */
+function invoiceSubscriptionId(value: unknown): string | null {
+  const record = (input: unknown): Record<string, unknown> | null =>
+    typeof input === "object" && input !== null && !Array.isArray(input)
+      ? input as Record<string, unknown>
+      : null;
+  const invoice = record(value);
+  if (!invoice) return null;
+  const parent = record(invoice.parent);
+  const details = record(parent?.subscription_details);
+  const references = [invoice.subscription, details?.subscription];
+  let result: string | null = null;
+  for (const reference of references) {
+    if (reference === undefined || reference === null) continue;
+    const id = typeof reference === "string" ? reference : record(reference)?.id;
+    if (typeof id !== "string" || !/^sub_[A-Za-z0-9]+$(?![\s\S])/.test(id)) return null;
+    if (result !== null && result !== id) return null;
+    result = id;
+  }
+  return result;
+}
+
 /**
  * Abbildung eines (signaturverifizierten) Stripe-Events auf einen DB-Effekt.
  * Unbekannte Event-Typen werden ignoriert (idempotent, kein Fehler).
@@ -119,10 +141,11 @@ export function mapStripeEventToEffect(
       return { kind: "ignore" };
     }
     case "invoice.payment_failed": {
-      if (!isSubscriptionObject(object)) return { kind: "ignore" };
+      const subscriptionId = invoiceSubscriptionId(object);
+      if (!subscriptionId) return { kind: "ignore" };
       return {
         kind: "mark_subscription_status",
-        stripeSubscriptionId: object.id,
+        stripeSubscriptionId: subscriptionId,
         status: "past_due",
       };
     }
