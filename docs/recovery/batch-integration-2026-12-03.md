@@ -45,3 +45,6 @@ At candidate 2e11ae6e: CI, Content Pipeline Gate, Gitleaks, Secret Hygiene, Web 
 ## Catalog/reach partial integration
 - #343: typed admin catalog and reach routes, atomic draft-only catalog synchronization, bounded deduplicated reach proposals, explicit projection labels, default dry-run and fail-closed risk state. Reach orders do not execute external publishing; final approval-to-content and UI wiring remain outstanding. No force bypass of daily deduplication.
 - Android build 47222449243 failed due to Maven Central HTTP 429; Gradle dependency cache and at most two delayed retries on explicit registry 429/503 added. No compile errors ignored.
+
+## Migration journal reconciliation
+- #113/#116: retain ownership-aware repair planning and existing public journal name; verify the exact unique draft index. Replace unsafe synthetic latest marker with a matching readable historical journal high-water mark. If legacy access is denied and no existing public journal is initialized, deploy remains blocked until verified history is available. No production migration or credential changes performed.
