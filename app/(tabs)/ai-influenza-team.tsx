@@ -177,7 +177,8 @@ export default function AiInfluenzaTeamScreen(){
 
           <GlassCard accent="cyan" style={s.card}>
             <Text style={s.sectionTitle}>Wen zuerst anrufen</Text>
-            <Text style={s.copy}>{priority.data?`${priority.data.summary.hot} heiß · ${priority.data.summary.warm} warm · ${priority.data.summary.kalt} kalt · erwartet ${formatEuroCents(priority.data.summary.expectedMonthlyCents)}/Monat`:"Priorisierung wird geladen …"}</Text>
+            <Text style={s.copy}>{priority.data?`${priority.data.summary.hot} heiß · ${priority.data.summary.warm} warm · ${priority.data.summary.kalt} kalt · modelliertes Paketpotenzial ${formatEuroCents(priority.data.summary.expectedMonthlyCents)}/Monat`:"Priorisierung wird geladen …"}</Text>
+            {priority.data?<Text style={s.notice}>Modellwert aus Lead-Priorität und Paketpreisen, ohne Abschlusswahrscheinlichkeit. Kein gebuchter Umsatz, keine Zahlungsbestätigung.</Text>:null}
             {(priority.data?.leads??[]).slice(0,3).map(lead=><View key={String(lead.id)} style={s.agent}>
               <Text style={s.agentName}>#{lead.rank} {lead.company||lead.email||"ohne Firma"} · {lead.band} ({lead.priorityScore})</Text>
               <Text style={s.line}>{lead.reason}</Text>
