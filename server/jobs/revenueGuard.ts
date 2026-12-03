@@ -2,6 +2,7 @@ import "dotenv/config";
 import Stripe from "stripe";
 import { sql } from "drizzle-orm";
 import { getDb } from "../db";
+import { isRecoveryInvoiceDue, nonOverlappingTick } from "../../lib/revenue-worker-logic";
 
 const HOUR_MS = 60 * 60 * 1000;
 const LIVE = process.env.REVENUE_RECOVERY_LIVE === "1";
@@ -16,12 +17,6 @@ type StripeInvoice = Stripe.Invoice & {
   next_payment_attempt?: number | null;
 };
 
-function isDue(invoice: StripeInvoice, nowSeconds: number): boolean {
-  if (invoice.status !== "open" || invoice.amount_remaining <= 0) return false;
-  const due = invoice.due_date ?? invoice.next_payment_attempt ?? null;
-  return due !== null && due <= nowSeconds;
-}
-
 async function sendRecoveryEmail(invoice: StripeInvoice): Promise<void> {
   const email = invoice.customer_email?.trim();
   const hostedUrl = invoice.hosted_invoice_url?.trim();
@@ -32,7 +27,7 @@ async function sendRecoveryEmail(invoice: StripeInvoice): Promise<void> {
   const amount = new Intl.NumberFormat("de-DE", { style: "currency", currency }).format(invoice.amount_remaining / 100);
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
-    headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json", "Idempotency-Key": `stripe-dunning:${invoice.id}` },
     body: JSON.stringify({
       from: resendFrom,
       to: [email],
@@ -57,8 +52,10 @@ async function runOnce(): Promise<void> {
     return;
   }
   const stripe = new Stripe(stripeKey);
-  const invoices = await stripe.invoices.list({ status: "open", limit: 100 });
-  const due = invoices.data.filter((invoice) => isDue(invoice as StripeInvoice, Math.floor(Date.now() / 1000))) as StripeInvoice[];
+  const due: StripeInvoice[] = [];
+  for await (const invoice of stripe.invoices.list({ status: "open", limit: 100 })) {
+    if (isRecoveryInvoiceDue(invoice, Math.floor(Date.now() / 1000))) due.push(invoice);
+  }
   console.info(`[RevenueGuard] offene überfällige Rechnungen: ${due.length}; mode=${LIVE ? "live" : "dry-run"}`);
 
   if (!LIVE) {
@@ -69,7 +66,10 @@ async function runOnce(): Promise<void> {
   const db = await getDb();
   if (!db) throw new Error("Live-Recovery requires the application database");
 
-  for (const invoice of due) {
+  for (const candidate of due) {
+    // Re-check the current payment state before claiming and sending a reminder.
+    const invoice = await stripe.invoices.retrieve(candidate.id);
+    if (!isRecoveryInvoiceDue(invoice, Math.floor(Date.now() / 1000))) continue;
     const email = invoice.customer_email?.trim();
     const hostedUrl = invoice.hosted_invoice_url?.trim();
     if (!email || !hostedUrl) {
@@ -99,10 +99,10 @@ async function runOnce(): Promise<void> {
 
 async function main() {
   console.info(`[RevenueGuard] started; mode=${LIVE ? "LIVE" : "DRY-RUN"}; interval=1h`);
-  const tick = async () => {
+  const tick = nonOverlappingTick(async () => {
     try { await runOnce(); }
     catch (error) { console.error("[RevenueGuard] cycle failed:", error instanceof Error ? error.message : "unknown"); }
-  };
+  });
   await tick();
   setInterval(() => { void tick(); }, HOUR_MS);
 }
