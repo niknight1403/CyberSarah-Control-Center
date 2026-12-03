@@ -13,6 +13,8 @@ import axios from "axios";
 import {reconcileUncertainPublishingJob, listUncertainPublishingForAdmin, listPublishingReviewHistory} from "../server/publishing-review";
 import {retryFailedPublishingJobsDb} from "../server/publishing-service";
 import {publishingOpsOverviewDb} from "../server/publishing-ops";
+import { decideDraftDb } from "../server/draft-engine";
+import { decideApprovalDb } from "../server/human-approval-service";
 
 async function main(): Promise<void> {
   const value = process.env.PUBLISHING_INTEGRATION_DATABASE_URL ?? "";
@@ -80,6 +82,65 @@ async function main(): Promise<void> {
       VALUES('owner-a','product','reach','nova','x',1,'one', $1) RETURNING id`,
       [new Date(now.getTime()-60_000)])).rows[0].id as number;
     const wa=drizzle(a), wb=drizzle(b);
+    // Exercise the real transactional approval code on disposable PostgreSQL.
+    await setup.query(`CREATE TYPE draft_kind AS ENUM ('content','revenue-loop','idea');
+      CREATE TYPE draft_status AS ENUM ('pending','approved','rejected');
+      CREATE TABLE "draftQueue" (
+        id serial PRIMARY KEY, kind draft_kind NOT NULL, title varchar(200) NOT NULL,
+        payload jsonb NOT NULL, status draft_status NOT NULL DEFAULT 'pending',
+        "createdBy" varchar(64) NOT NULL DEFAULT 'draft-engine',
+        "dedupeKey" varchar(220), created_at timestamptz NOT NULL DEFAULT now(),
+        decided_at timestamptz, "decidedBy" varchar(64)
+      )`);
+    const draftPayload = JSON.stringify({ personaId: "nova", platform: "x", topic: "CI", content: "Approved content for a database test." });
+    const createDraft = async () => (await setup.query(
+      'INSERT INTO "draftQueue" (kind,title,payload) VALUES ($1,$2,$3) RETURNING id',
+      ["content", "CI", draftPayload])).rows[0].id as number;
+    const draftId = await createDraft();
+    const decisions = await Promise.all(Array.from({ length: 8 }, (_, i) =>
+      decideDraftDb(i % 2 ? wa : wb, draftId, "approve", i % 2 ? "owner-a" : "owner-b")));
+    assert.equal(decisions.filter(Boolean).length, 1);
+    assert(decisions.find(Boolean)?.processing?.jobId);
+    assert.equal((await setup.query('SELECT count(*)::int AS n FROM "publishingJobs" WHERE source_draft_id=$1', [draftId])).rows[0].n, 1);
+    const failedId = await createDraft();
+    await setup.query(`ALTER TABLE "publishingJobs" ADD CONSTRAINT ci_reject_draft CHECK (source_draft_id IS DISTINCT FROM ${failedId})`);
+    await assert.rejects(() => decideDraftDb(wa, failedId, "approve", "owner-a"));
+    assert.equal((await setup.query('SELECT status FROM "draftQueue" WHERE id=$1', [failedId])).rows[0].status, "pending");
+    assert.equal((await setup.query('SELECT count(*)::int AS n FROM "publishingJobs" WHERE source_draft_id=$1', [failedId])).rows[0].n, 0);
+    await setup.query('ALTER TABLE "publishingJobs" DROP CONSTRAINT ci_reject_draft');
+    // Real OS v5 migration and the second approval surface must obey the same atomic handoff.
+    const osV5Migration = await readFile("drizzle/0042_cybersarah_os_v5_unified.sql", "utf8");
+    for (const statement of osV5Migration.split("--> statement-breakpoint").map(x => x.trim()).filter(Boolean)) {
+      await setup.query(statement);
+      await setup.query(statement);
+    }
+    assert.equal((await setup.query("SELECT count(*)::int AS n FROM agents")).rows[0].n, 7);
+    assert.equal((await setup.query("SELECT count(*)::int AS n FROM decisions")).rows[0].n, 0);
+    const createLinkedApproval = async () => {
+      const id = (await setup.query("INSERT INTO approvals(kind) VALUES ('publishing') RETURNING id")).rows[0].id as number;
+      const linkedPayload = JSON.stringify({ ...JSON.parse(draftPayload), approvalId: id });
+      const draft = (await setup.query('INSERT INTO "draftQueue" (kind,title,payload) VALUES ($1,$2,$3) RETURNING id',
+        ["content", "CI linked", linkedPayload])).rows[0].id as number;
+      return { id, draft };
+    };
+    const linked = await createLinkedApproval();
+    await assert.rejects(() => decideDraftDb(wa, linked.draft, "approve", "owner-a"));
+    const linkedDecisions = await Promise.allSettled(Array.from({ length: 8 }, (_, i) =>
+      decideApprovalDb(i % 2 ? wa : wb, { id: linked.id, decision: "approved", actorOpenId: i % 2 ? "owner-a" : "owner-b" })));
+    assert.equal(linkedDecisions.filter(x => x.status === "fulfilled").length, 1);
+    assert.equal((await setup.query("SELECT status FROM approvals WHERE id=$1", [linked.id])).rows[0].status, "approved");
+    assert.equal((await setup.query('SELECT count(*)::int AS n FROM "publishingJobs" WHERE source_draft_id=$1', [linked.draft])).rows[0].n, 1);
+    const linkedFailed = await createLinkedApproval();
+    await setup.query(`ALTER TABLE "publishingJobs" ADD CONSTRAINT ci_reject_linked CHECK (source_draft_id IS DISTINCT FROM ${linkedFailed.draft})`);
+    await assert.rejects(() => decideApprovalDb(wa, { id: linkedFailed.id, decision: "approved", actorOpenId: "owner-a" }));
+    assert.equal((await setup.query("SELECT status FROM approvals WHERE id=$1", [linkedFailed.id])).rows[0].status, "pending");
+    assert.equal((await setup.query('SELECT status FROM "draftQueue" WHERE id=$1', [linkedFailed.draft])).rows[0].status, "pending");
+    assert.equal((await setup.query("SELECT count(*)::int AS n FROM agent_events WHERE payload->>'approvalId'=$1", [String(linkedFailed.id)])).rows[0].n, 0);
+    await setup.query('ALTER TABLE "publishingJobs" DROP CONSTRAINT ci_reject_linked');
+    await setup.query('DELETE FROM "publishingJobs" WHERE source_draft_id=$1', [linked.draft]);
+    // Keep the existing publishing worker fixtures independent.
+    await setup.query('DELETE FROM "publishingJobs" WHERE source_draft_id=$1', [draftId]);
+
     // Both workers read the same due candidate before either claims it.
     const parallel = await Promise.all(
       Array.from({length:24},(_,idx)=>claimDuePublishingJob(idx%2?wa:wb,created,"owner-a",now))

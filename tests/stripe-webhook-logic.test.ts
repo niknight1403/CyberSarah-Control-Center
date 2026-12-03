@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
+import { isSuccessfulInvoicePaymentEvent,
   isHandledEventType,
   mapStripeEventToEffect,
   normalizeSubscriptionStatus,
@@ -107,5 +107,14 @@ describe("stripe-webhook-logic", () => {
     for (const invoice of invoices) {
       expect(mapStripeEventToEffect(event("invoice.payment_failed", invoice))).toEqual({ kind: "ignore" });
     }
+  });
+});
+
+
+describe("invoice payment aliases", () => {
+  it("recognizes both Stripe invoice-success variants and no failed payment", () => {
+    expect(isSuccessfulInvoicePaymentEvent("invoice.paid")).toBe(true);
+    expect(isSuccessfulInvoicePaymentEvent("invoice.payment_succeeded")).toBe(true);
+    expect(isSuccessfulInvoicePaymentEvent("invoice.payment_failed")).toBe(false);
   });
 });

@@ -37,6 +37,10 @@ function tunnelConnectionString(url) {
 
 async function checkDb(label, url, forceTunnel = false) {
   if (!url) { console.log(`${label}: NOT_CONFIGURED`); return false; }
+  if (forceTunnel && !/^\d{2,5}$/.test(process.env.REVENUE_OS_DB_TUNNEL_PORT ?? '')) {
+    console.log(`${label}: SKIPPED_TUNNEL_UNAVAILABLE`);
+    return false;
+  }
   let connectionString = forceTunnel ? tunnelConnectionString(url) : url;
   if (!connectionString) { console.log(`${label}: INVALID_CONFIGURATION`); return false; }
   // Lokale Produktions-DB nie ins Internet exponieren: GitHub Runner nutzt einen
@@ -46,7 +50,7 @@ async function checkDb(label, url, forceTunnel = false) {
       const target = new URL(url);
       if (['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)) {
         const port = process.env.REVENUE_OS_DB_TUNNEL_PORT;
-        if (!port || !/^\d{2,5}$/.test(port)) { console.log(`${label}: LOCAL_CONNECTION_REQUIRES_TUNNEL`); return false; }
+        if (!port || !/^\d{2,5}$/.test(port)) { console.log(`${label}: SKIPPED_LOCAL_CONNECTION_REQUIRES_TUNNEL`); return false; }
         target.hostname = '127.0.0.1'; target.port = port;
         connectionString = target.toString();
       }
@@ -78,8 +82,8 @@ async function probeEngine(raw, key) {
     if (!health.ok || (await health.json()).status !== 'ready') return false;
     const overview = await fetch(new URL('/api/hara/overview', base), { headers: { 'X-Revenue-Internal-Key': key }, signal: AbortSignal.timeout(7000) });
     if (!overview.ok) return false;
-    const rejected = await fetch(new URL('/api/hara/scan', base), { method: 'POST', signal: AbortSignal.timeout(7000) });
-    return rejected.status === 403;
+    const rejected = await fetch(new URL('/api/hara/overview', base), { signal: AbortSignal.timeout(7000) });
+    return rejected.status === 401 || rejected.status === 403;
   } catch {
     return false;
   }
@@ -88,10 +92,10 @@ async function checkEngine() {
   const raw = process.env.REVENUE_OS_API_BASE_URL;
   const key = process.env.REVENUE_OS_API_KEY;
   if (!key) { console.log('REVENUE_BRIDGE: NOT_CONFIGURED'); return false; }
-  const candidates = [raw, 'http://127.0.0.1:18741'].filter(Boolean);
+  const candidates = [raw, process.env.REVENUE_OS_DB_TUNNEL_PORT ? 'http://127.0.0.1:18741' : null].filter(Boolean);
   for (const candidate of candidates) {
     if (await probeEngine(candidate, key)) {
-      console.log('REVENUE_BRIDGE: READY (health, authenticated read, scan denied without key)');
+      console.log('REVENUE_BRIDGE: READY (health, authenticated read, unauthenticated read denied)');
       return true;
     }
   }
@@ -122,12 +126,7 @@ async function checkFreeLlm() {
   for (const [label, url, key] of candidates) {
     if (await probeBearer(label, url, key)) return true;
   }
-  // Paid OpenAI is only a compatibility fallback, never required for readiness.
-  const openAi = process.env.OPENAI_API_KEY;
-  if (openAi && await probeBearer('OPENAI_FALLBACK', 'https://api.openai.com/v1/models?limit=1', openAi)) {
-    console.log('FREE_LLM_ROUTE: UNAVAILABLE; paid fallback reachable');
-    return true;
-  }
+  // A paid fallback is not evidence of a zero-cost route.
   console.log('FREE_LLM_ROUTE: UNAVAILABLE');
   return false;
 }

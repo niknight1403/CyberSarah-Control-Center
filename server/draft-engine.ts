@@ -13,8 +13,10 @@
 import { and, desc, eq } from "drizzle-orm";
 
 import { getDb } from "./db";
+import { enqueueApprovedContentDraftDb } from "./publishing-service";
 import { affiliateProducts, draftQueue, revenueOffers, type DraftQueueRow, type InsertDraftQueueRow } from "../drizzle/schema";
 import { isNearDuplicateContent } from "../lib/content-dedupe-logic";
+import { PUBLISHING_PLATFORMS, SUPPORTED_PUBLISHING_PLATFORMS } from "../lib/publishing-platforms";
 import {
   DRAFT_MAX_PENDING_BY_KIND,
   REVENUE_HUBS,
@@ -101,7 +103,7 @@ export const CONTENT_TOPIC_SEEDS = [
   "Audience Affinity: Themen enger an echte Zielgruppenprobleme koppeln",
 ] as const;
 
-export const CONTENT_PLATFORMS = ["instagram", "tiktok", "linkedin", "x", "threads", "bluesky"] as const;
+export const CONTENT_PLATFORMS = PUBLISHING_PLATFORMS;
 
 function seedIndexForDay(nowMs: number, offset: number): number {
   return Math.floor(nowMs / 86_400_000 + offset) % CONTENT_TOPIC_SEEDS.length;
@@ -397,31 +399,59 @@ export async function listDraftQueue(limit = 50): Promise<DraftQueueRow[]> {
   return db.select().from(draftQueue).orderBy(desc(draftQueue.createdAt)).limit(Math.min(Math.max(limit, 1), 200));
 }
 
-/** Menschliche Entscheidung nachtragen — nur ueber den Router aufrufbar. */
-export async function decideDraft(id: number, action: "approve" | "reject", decidedBy: string): Promise<DraftQueueRow | null> {
+/** Menschliche Entscheidung und erforderlicher Publishing-Auftrag sind atomar. */
+export async function decideDraft(id: number, action: "approve" | "reject", decidedBy: string) {
   const db = await getDb();
   if (!db) throw new Error("Datenbank nicht verfuegbar — Entscheidung nicht speicherbar.");
-  const [pending] = await db.select().from(draftQueue)
-    .where(and(eq(draftQueue.id, id), eq(draftQueue.status, "pending"))).limit(1);
-  if (!pending) return null;
-  if (action === "approve" && pending.kind === "content") {
-    const payload = pending.payload && typeof pending.payload === "object"
-      ? pending.payload as { personaId?: unknown; platform?: unknown; topic?: unknown; content?: unknown }
-      : {};
-    const supported = new Set(["instagram", "tiktok", "linkedin", "x", "threads", "bluesky"]);
-    const personaId = typeof payload.personaId === "string" ? payload.personaId.trim() : "";
-    const platform = typeof payload.platform === "string" ? payload.platform.trim().toLowerCase() : "";
-    const topic = typeof payload.topic === "string" ? payload.topic.trim() : "";
-    const content = typeof payload.content === "string" ? payload.content.trim() : "";
-    if (!personaId || !supported.has(platform) || !topic || content.length < 10) {
-      throw new Error("Dieser Content-Entwurf ist unvollständig oder nutzt eine nicht unterstützte Plattform. Er bleibt zur Korrektur offen.");
+  return decideDraftDb(db, id, action, decidedBy);
+}
+
+export async function decideDraftDb(
+  db: Pick<NonNullable<Awaited<ReturnType<typeof getDb>>>, "transaction">,
+  id: number, action: "approve" | "reject", decidedBy: string,
+): Promise<{ row: DraftQueueRow; processing: { inserted: boolean; jobId: number | null } | null } | null> {
+  return db.transaction(async tx => decideDraftTx(tx, id, action, decidedBy));
+}
+
+/** Shared transaction-scoped handoff for both approval surfaces. */
+export async function decideDraftTx(
+  tx: Pick<NonNullable<Awaited<ReturnType<typeof getDb>>>, "select" | "insert" | "update">,
+  id: number, action: "approve" | "reject", decidedBy: string, linkedApprovalId?: number,
+): Promise<{ row: DraftQueueRow; processing: { inserted: boolean; jobId: number | null } | null } | null> {
+    if (!decidedBy.trim()) throw new Error("Entscheider fehlt.");
+    const [pending] = await tx.select().from(draftQueue)
+      .where(and(eq(draftQueue.id, id), eq(draftQueue.status, "pending"))).limit(1).for("update");
+    if (!pending) return null;
+    const link = pending.payload && typeof pending.payload === "object"
+      ? (pending.payload as Record<string, unknown>).approvalId : undefined;
+    if (link !== undefined && link !== linkedApprovalId) {
+      throw new Error("Verknuepfter Entwurf muss im Human Approval Center entschieden werden.");
     }
-  }
-  const status: DraftStatus = action === "approve" ? "approved" : "rejected";
-  const [row] = await db
-    .update(draftQueue)
-    .set({ status, decidedAt: new Date(), decidedBy })
-    .where(and(eq(draftQueue.id, id), eq(draftQueue.status, "pending")))
-    .returning();
-  return row ?? null;
+    let contentDraft: { id: number; personaId: string; platform: string; topic: string; content: string } | null = null;
+    if (action === "approve" && pending.kind === "content") {
+      const payload = pending.payload && typeof pending.payload === "object"
+        ? pending.payload as { personaId?: unknown; platform?: unknown; topic?: unknown; content?: unknown }
+        : {};
+      const supported = SUPPORTED_PUBLISHING_PLATFORMS;
+      const personaId = typeof payload.personaId === "string" ? payload.personaId.trim() : "";
+      const platform = typeof payload.platform === "string" ? payload.platform.trim().toLowerCase() : "";
+      const topic = typeof payload.topic === "string" ? payload.topic.trim() : "";
+      const content = typeof payload.content === "string" ? payload.content.trim() : "";
+      if (!personaId || !supported.has(platform) || !topic || content.length < 10) {
+        throw new Error("Dieser Content-Entwurf ist unvollständig oder nutzt eine nicht unterstützte Plattform. Er bleibt zur Korrektur offen.");
+      }
+      contentDraft = { id, personaId, platform, topic, content };
+    }
+    const status: DraftStatus = action === "approve" ? "approved" : "rejected";
+    const [row] = await tx
+      .update(draftQueue)
+      .set({ status, decidedAt: new Date(), decidedBy })
+      .where(and(eq(draftQueue.id, id), eq(draftQueue.status, "pending")))
+      .returning();
+    if (!row) return null;
+    const processing = contentDraft ? await enqueueApprovedContentDraftDb(tx, decidedBy, contentDraft) : null;
+    if (contentDraft && !processing?.jobId) {
+      throw new Error("Freigabe nicht abgeschlossen: Publishing-Auftrag fehlt. Der Entwurf bleibt offen.");
+    }
+    return { row, processing };
 }

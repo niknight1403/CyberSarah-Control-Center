@@ -38,3 +38,18 @@ describe("production migration journal fallback",()=>{
   expect(migrator).toContain("public.\\\"users\\\"");
  });
 });
+
+
+describe("migration evidence safety", () => {
+  it("does not mark unapplied migrations as complete during journal fallback", () => {
+    const source = readFileSync("scripts/run-drizzle-migrations.mjs","utf8");
+    expect(source).toContain("verifyJournalHighWater(migrations,legacy.rows)");
+    expect(source).not.toContain("journal.entries?.at(-1)");
+  });
+  it("checks uniqueness, validity and exact key of the draft dedupe index", () => {
+    const source = readFileSync("scripts/production-schema-preflight.mjs","utf8");
+    expect(source).toContain("i.indisunique and i.indisvalid");
+    expect(source).toContain("i.indpred is null");
+    expect(source).toContain("a.attname = 'dedupeKey'");
+  });
+});

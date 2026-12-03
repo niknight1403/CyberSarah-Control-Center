@@ -19,3 +19,12 @@ describe("Render app deployment migration gate",()=>{
     expect(journal).toContain('"tag": "0019_repair_growth_schema"');
   });
 });
+
+
+describe("schema preflight URL normalization", () => {
+  it("uses the same connection string validation as deploy", () => {
+    const source = readFileSync("scripts/production-schema-preflight.mjs", "utf8");
+    expect(source).toContain("validateDatabaseUrl(process.env.DATABASE_URL");
+    expect(source).toContain("const url = dbCheck.url");
+  });
+});

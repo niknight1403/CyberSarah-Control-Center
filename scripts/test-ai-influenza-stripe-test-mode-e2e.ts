@@ -138,11 +138,10 @@ async function main(): Promise<void> {
 
   // 4) Unsere Verarbeitung mit den ECHTEN Stripe-Objekten
   const subSync = (await sync.syncAiInfluenzaSubscription(activeSub)) as { handled: boolean; orderUpdated?: boolean };
-  assert.equal(subSync.handled, true);
-  assert.equal(subSync.orderUpdated, true, "Auftrag muss durch das Abo aktualisiert werden");
+  assert.equal(subSync.handled, false, "Test-Abo darf keinen echten Auftrag freischalten");
   const invSync = (await sync.recordAiInfluenzaInvoice(paidInvoice)) as { handled: boolean; recognizedRevenueCents?: number };
-  assert.equal(invSync.handled, true);
-  assert.equal(invSync.recognizedRevenueCents, 99900);
+  assert.equal(invSync.handled, false, "Test-Invoice darf keinen Ist-Umsatz erzeugen");
+  assert.equal(invSync.recognizedRevenueCents ?? 0, 0);
 
   // 5) Datenbank pruefen
   const [row] = await conn
@@ -151,36 +150,20 @@ async function main(): Promise<void> {
     .where(eq(schema.revenueJobs.dedupeKey, `ai-influenza-order:${orderId}`))
     .limit(1);
   const payload = row.payload as { step?: string; paymentStatus?: string };
-  assert.equal(payload.step, "paid", "Auftrag muss nach verifiziertem Stripe-Event auf paid stehen");
-  assert.equal(payload.paymentStatus, "paid");
-  // Der Monatsplan nennt Task-Arten und Stueckzahlen; beides wird geprueft,
-  // damit "3 Zeilen" nicht mit "33 Einheiten" verwechselt wird.
-  const { buildAiInfluenzaMonthlyPlan } = await import("../lib/ai-influenza-team-logic");
-  const plan = buildAiInfluenzaMonthlyPlan("growth");
+  assert.equal(payload.step, "payment-pending", "Testzahlung darf echten Auftrag nicht freischalten");
+  assert.notEqual(payload.paymentStatus, "paid");
   const taskRows = await conn.select().from(schema.revenueJobs).where(eq(schema.revenueJobs.kind, "ai-influenza-task"));
-  const mine = taskRows.filter(
-    (row) => (row.payload as { orderId?: string }).orderId === orderId,
-  ) as { payload: { taskKind?: string; quantity?: number } }[];
-  assert.equal(mine.length, plan.length, `Growth braucht ${plan.length} Task-Zeilen, gefunden: ${mine.length}`);
-  const units = mine.reduce((sum, row) => sum + (row.payload.quantity ?? 0), 0);
-  const plannedUnits = plan.reduce((sum, item) => sum + item.quantity, 0);
-  assert.equal(units, plannedUnits, `Task-Einheiten muessen ${plannedUnits} sein, gefunden: ${units}`);
-  const kinds = mine.map((row) => row.payload.taskKind).sort();
-  assert.deepEqual(kinds, plan.map((item) => item.taskKind).sort(), "Task-Arten muessen dem Monatsplan entsprechen");
-  const [attr] = await conn
-    .select()
-    .from(schema.revenueAttributionEvents)
-    .where(eq(schema.revenueAttributionEvents.eventKey, `ai-influenza:stripe-invoice:${paidInvoice.id}`))
-    .limit(1);
-  assert.equal(attr.valueCents, 99900);
-  assert.equal(attr.platform, "stripe");
-  console.log(`DB-Beleg: Auftrag paid, ${mine.length} Task-Zeilen / ${units} Einheiten, Attribution ${(attr.valueCents / 100).toFixed(2)} EUR`);
+  assert.equal(taskRows.filter(row => (row.payload as { orderId?: string }).orderId === orderId).length, 0);
+  const receipts = await conn.select().from(schema.revenueAttributionEvents)
+    .where(eq(schema.revenueAttributionEvents.eventKey, `ai-influenza:stripe-invoice:${paidInvoice.id}`));
+  assert.equal(receipts.length, 0, "Testzahlung muss aus Ist-Umsatz ausgeschlossen sein");
+  console.log("DB-Beleg: Stripe-Testzahlung erzeugte weder Live-Freigabe noch Ist-Umsatz.");
 
   // 6) Aufraeumen (Testmodus)
   await stripe.subscriptions.cancel(subscription.id);
   await stripe.customers.del(customer.id);
   await pool.end();
-  console.log("PASS: Stripe-Testmodus-E2E — Auftrag -> Abo bezahlt -> Auftrag paid -> Tasks queued -> Umsatz attribuiert.");
+  console.log("PASS: Stripe-Testmodus-E2E — echte Testobjekte verifiziert, keine Live-Freigabe, keine Ist-Umsatzbuchung.");
 }
 
 main().catch((error) => {
