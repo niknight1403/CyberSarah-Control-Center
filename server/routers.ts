@@ -57,6 +57,8 @@ import { aiInfluenzaTeamRouter } from "./ai-influenza-team-router";
 import { cxWorkforceRouter } from "./cx-workforce-router";
 import { gxpGovernanceRouter } from "./gxp-governance-router";
 import { humanApprovalRouter } from "./human-approval-router";
+import { productCatalogRouter } from "./product-catalog-router";
+import { reachAffinityRouter } from "./reach-affinity-router";
 import { publicProcedure, router } from "./_core/trpc";
 
 export const appRouter = router({
@@ -124,6 +126,8 @@ export const appRouter = router({
   cxWorkforce: cxWorkforceRouter,
   gxpGovernance: gxpGovernanceRouter,
   humanApproval: humanApprovalRouter,
+  productCatalog: productCatalogRouter,
+  reachAffinity: reachAffinityRouter,
   auth: router({
     // Sicherheitsfix: niemals den rohen DB-Datensatz (inkl. passwordHash)
     // an den Client senden — nur die oeffentlichen Felder.

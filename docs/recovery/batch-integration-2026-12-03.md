@@ -41,3 +41,7 @@ At candidate 2e11ae6e: CI, Content Pipeline Gate, Gitleaks, Secret Hygiene, Web 
 
 ## OS v5 partial integration
 - #343: repair malformed decisions-table SQL, allocate new migration 0042 after the existing GxP migration, retain all historical tenant migrations, and add OS-v5 schema plus Human Approval Center. Approval, linked draft, publishing job and audit event share a single transaction. Linked content cannot bypass the approval surface; missing or duplicate linked drafts fail closed. Add real PostgreSQL concurrency/rollback tests and apply the migration twice in the disposable publishing_ci database. Remaining OS-v5 modules and UI not yet accepted.
+
+## Catalog/reach partial integration
+- #343: typed admin catalog and reach routes, atomic draft-only catalog synchronization, bounded deduplicated reach proposals, explicit projection labels, default dry-run and fail-closed risk state. Reach orders do not execute external publishing; final approval-to-content and UI wiring remain outstanding. No force bypass of daily deduplication.
+- Android build 47222449243 failed due to Maven Central HTTP 429; Gradle dependency cache and at most two delayed retries on explicit registry 429/503 added. No compile errors ignored.
