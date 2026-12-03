@@ -410,11 +410,23 @@ export async function decideDraftDb(
   db: Pick<NonNullable<Awaited<ReturnType<typeof getDb>>>, "transaction">,
   id: number, action: "approve" | "reject", decidedBy: string,
 ): Promise<{ row: DraftQueueRow; processing: { inserted: boolean; jobId: number | null } | null } | null> {
-  if (!decidedBy.trim()) throw new Error("Entscheider fehlt.");
-  return db.transaction(async tx => {
+  return db.transaction(async tx => decideDraftTx(tx, id, action, decidedBy));
+}
+
+/** Shared transaction-scoped handoff for both approval surfaces. */
+export async function decideDraftTx(
+  tx: Pick<NonNullable<Awaited<ReturnType<typeof getDb>>>, "select" | "insert" | "update">,
+  id: number, action: "approve" | "reject", decidedBy: string, linkedApprovalId?: number,
+): Promise<{ row: DraftQueueRow; processing: { inserted: boolean; jobId: number | null } | null } | null> {
+    if (!decidedBy.trim()) throw new Error("Entscheider fehlt.");
     const [pending] = await tx.select().from(draftQueue)
       .where(and(eq(draftQueue.id, id), eq(draftQueue.status, "pending"))).limit(1).for("update");
     if (!pending) return null;
+    const link = pending.payload && typeof pending.payload === "object"
+      ? (pending.payload as Record<string, unknown>).approvalId : undefined;
+    if (link !== undefined && link !== linkedApprovalId) {
+      throw new Error("Verknuepfter Entwurf muss im Human Approval Center entschieden werden.");
+    }
     let contentDraft: { id: number; personaId: string; platform: string; topic: string; content: string } | null = null;
     if (action === "approve" && pending.kind === "content") {
       const payload = pending.payload && typeof pending.payload === "object"
@@ -442,5 +454,4 @@ export async function decideDraftDb(
       throw new Error("Freigabe nicht abgeschlossen: Publishing-Auftrag fehlt. Der Entwurf bleibt offen.");
     }
     return { row, processing };
-  });
 }

@@ -14,6 +14,7 @@ import {reconcileUncertainPublishingJob, listUncertainPublishingForAdmin, listPu
 import {retryFailedPublishingJobsDb} from "../server/publishing-service";
 import {publishingOpsOverviewDb} from "../server/publishing-ops";
 import { decideDraftDb } from "../server/draft-engine";
+import { decideApprovalDb } from "../server/human-approval-service";
 
 async function main(): Promise<void> {
   const value = process.env.PUBLISHING_INTEGRATION_DATABASE_URL ?? "";
@@ -107,6 +108,36 @@ async function main(): Promise<void> {
     assert.equal((await setup.query('SELECT status FROM "draftQueue" WHERE id=$1', [failedId])).rows[0].status, "pending");
     assert.equal((await setup.query('SELECT count(*)::int AS n FROM "publishingJobs" WHERE source_draft_id=$1', [failedId])).rows[0].n, 0);
     await setup.query('ALTER TABLE "publishingJobs" DROP CONSTRAINT ci_reject_draft');
+    // Real OS v5 migration and the second approval surface must obey the same atomic handoff.
+    const osV5Migration = await readFile("drizzle/0042_cybersarah_os_v5_unified.sql", "utf8");
+    for (const statement of osV5Migration.split("--> statement-breakpoint").map(x => x.trim()).filter(Boolean)) {
+      await setup.query(statement);
+      await setup.query(statement);
+    }
+    assert.equal((await setup.query("SELECT count(*)::int AS n FROM agents")).rows[0].n, 7);
+    assert.equal((await setup.query("SELECT count(*)::int AS n FROM decisions")).rows[0].n, 0);
+    const createLinkedApproval = async () => {
+      const id = (await setup.query("INSERT INTO approvals(kind) VALUES ('publishing') RETURNING id")).rows[0].id as number;
+      const linkedPayload = JSON.stringify({ ...JSON.parse(draftPayload), approvalId: id });
+      const draft = (await setup.query('INSERT INTO "draftQueue" (kind,title,payload) VALUES ($1,$2,$3) RETURNING id',
+        ["content", "CI linked", linkedPayload])).rows[0].id as number;
+      return { id, draft };
+    };
+    const linked = await createLinkedApproval();
+    await assert.rejects(() => decideDraftDb(wa, linked.draft, "approve", "owner-a"));
+    const linkedDecisions = await Promise.allSettled(Array.from({ length: 8 }, (_, i) =>
+      decideApprovalDb(i % 2 ? wa : wb, { id: linked.id, decision: "approved", actorOpenId: i % 2 ? "owner-a" : "owner-b" })));
+    assert.equal(linkedDecisions.filter(x => x.status === "fulfilled").length, 1);
+    assert.equal((await setup.query("SELECT status FROM approvals WHERE id=$1", [linked.id])).rows[0].status, "approved");
+    assert.equal((await setup.query('SELECT count(*)::int AS n FROM "publishingJobs" WHERE source_draft_id=$1', [linked.draft])).rows[0].n, 1);
+    const linkedFailed = await createLinkedApproval();
+    await setup.query(`ALTER TABLE "publishingJobs" ADD CONSTRAINT ci_reject_linked CHECK (source_draft_id IS DISTINCT FROM ${linkedFailed.draft})`);
+    await assert.rejects(() => decideApprovalDb(wa, { id: linkedFailed.id, decision: "approved", actorOpenId: "owner-a" }));
+    assert.equal((await setup.query("SELECT status FROM approvals WHERE id=$1", [linkedFailed.id])).rows[0].status, "pending");
+    assert.equal((await setup.query('SELECT status FROM "draftQueue" WHERE id=$1', [linkedFailed.draft])).rows[0].status, "pending");
+    assert.equal((await setup.query("SELECT count(*)::int AS n FROM agent_events WHERE payload->>'approvalId'=$1", [String(linkedFailed.id)])).rows[0].n, 0);
+    await setup.query('ALTER TABLE "publishingJobs" DROP CONSTRAINT ci_reject_linked');
+    await setup.query('DELETE FROM "publishingJobs" WHERE source_draft_id=$1', [linked.draft]);
     // Keep the existing publishing worker fixtures independent.
     await setup.query('DELETE FROM "publishingJobs" WHERE source_draft_id=$1', [draftId]);
 

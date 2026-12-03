@@ -38,3 +38,6 @@ At candidate 2e11ae6e: CI, Content Pipeline Gate, Gitleaks, Secret Hygiene, Web 
 - #226: current package manifest has no Redis dependency; newer catalog tests enumerate the live package IDs and PostgreSQL fixture already covers source_draft_id. Add missing login/checkout round-trip test; do not restore obsolete lockfile.
 - #165: preserve the newer meter implementation including exhausted-lease recovery and queue health; align roadmap, no dispatch enabled.
 - #322 partial: integrate draft-only quality signal detection and a bounded administrator quality queue using existing validated CX records. Legacy weaker settings-table audit endpoint not adopted; assessment remains on the existing append-only GxP path. Regulatory validation is not claimed.
+
+## OS v5 partial integration
+- #343: repair malformed decisions-table SQL, allocate new migration 0042 after the existing GxP migration, retain all historical tenant migrations, and add OS-v5 schema plus Human Approval Center. Approval, linked draft, publishing job and audit event share a single transaction. Linked content cannot bypass the approval surface; missing or duplicate linked drafts fail closed. Add real PostgreSQL concurrency/rollback tests and apply the migration twice in the disposable publishing_ci database. Remaining OS-v5 modules and UI not yet accepted.

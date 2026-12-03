@@ -1117,3 +1117,172 @@ export const gxpAuditEvents = pgTable("gxp_audit_events", {
 });
 
 export type GxpAuditEventRow = typeof gxpAuditEvents.$inferSelect;
+
+// OS v5 additive foundations (migration 0042).
+export const missions = pgTable(
+  "missions",
+  {
+    id: serial("id").primaryKey(),
+    goal: text("goal").notNull(),
+    status: varchar("status", { length: 24 }).notNull().default("draft"),
+    phase: varchar("phase", { length: 24 }).notNull().default("governor"),
+    ownerAgent: varchar("owner_agent", { length: 48 }).notNull().default("governor"),
+    confidence: numeric("confidence", { precision: 5, scale: 4 }).notNull().default("0"),
+    progressPct: integer("progress_pct").notNull().default(0),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("missions_status_idx").on(table.status, table.createdAt),
+    index("missions_owner_idx").on(table.ownerAgent),
+  ],
+);
+
+/** Die 7 Governor-Agenten (Governor, Strategy, Content, Revenue, Analytics, Evolution, Risk). */
+export const agents = pgTable(
+  "agents",
+  {
+    id: serial("id").primaryKey(),
+    key: varchar("key", { length: 48 }).notNull().unique(),
+    name: varchar("name", { length: 120 }).notNull(),
+    role: text("role").notNull().default(""),
+    status: varchar("status", { length: 24 }).notNull().default("idle"),
+    confidence: numeric("confidence", { precision: 5, scale: 4 }).notNull().default("0"),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("agents_status_idx").on(table.status)],
+);
+
+/** Append-only Event-Ledger je Agenten/Mission (Zustandsuebergaenge + Confidence). */
+export const agentEvents = pgTable(
+  "agent_events",
+  {
+    id: serial("id").primaryKey(),
+    agentId: integer("agent_id"),
+    agentKey: varchar("agent_key", { length: 48 }).notNull(),
+    missionId: integer("mission_id"),
+    eventType: varchar("event_type", { length: 48 }).notNull(),
+    confidence: numeric("confidence", { precision: 5, scale: 4 }),
+    actorOpenId: varchar("actor_open_id", { length: 64 }),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("agent_events_agent_idx").on(table.agentKey, table.createdAt),
+    index("agent_events_mission_idx").on(table.missionId, table.createdAt),
+    index("agent_events_type_idx").on(table.eventType, table.createdAt),
+  ],
+);
+
+/** Entscheidungen des Governor/Strategy mit ROI- und Confidence-Angaben. */
+export const decisions = pgTable(
+  "decisions",
+  {
+    id: serial("id").primaryKey(),
+    missionId: integer("mission_id"),
+    agentKey: varchar("agent_key", { length: 48 }).notNull().default("governor"),
+    title: varchar("title", { length: 220 }).notNull(),
+    rationale: text("rationale").notNull().default(""),
+    confidence: numeric("confidence", { precision: 5, scale: 4 }).notNull().default("0"),
+    roiCents: integer("roi_cents"),
+    status: varchar("status", { length: 24 }).notNull().default("proposed"),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("decisions_status_idx").on(table.status, table.createdAt),
+    index("decisions_mission_idx").on(table.missionId),
+  ],
+);
+/** KI-Influencer (Etappe 2: CyberSarah, TechLuna, FutureMax + Factory Health). */
+export const influencers = pgTable(
+  "influencers",
+  {
+    id: serial("id").primaryKey(),
+    name: varchar("name", { length: 120 }).notNull().unique(),
+    platform: varchar("platform", { length: 40 }).notNull().default(""),
+    status: varchar("status", { length: 24 }).notNull().default("draft"),
+    health: varchar("health", { length: 24 }).notNull().default("unknown"),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("influencers_status_idx").on(table.status)],
+);
+
+/** Human-Approval-Queue (Etappe 4: Pending Post Queue, Budget-Freigaben). */
+export const approvals = pgTable(
+  "approvals",
+  {
+    id: serial("id").primaryKey(),
+    kind: varchar("kind", { length: 48 }).notNull(),
+    status: varchar("status", { length: 24 }).notNull().default("pending"),
+    requestedBy: varchar("requested_by", { length: 64 }).notNull().default(""),
+    decidedBy: varchar("decided_by", { length: 64 }),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("approvals_status_idx").on(table.status, table.createdAt),
+    index("approvals_kind_idx").on(table.kind),
+  ],
+);
+
+/** Kanonische Revenue-Kennzahlen (ergaenzt revenue_daily_stats / revenue_offers). */
+export const revenueMetrics = pgTable(
+  "revenue_metrics",
+  {
+    id: serial("id").primaryKey(),
+    metricKey: varchar("metric_key", { length: 120 }).notNull().unique(),
+    valueCents: integer("value_cents"),
+    value: numeric("value", { precision: 18, scale: 4 }),
+    period: varchar("period", { length: 24 }).notNull().default("day"),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("revenue_metrics_period_idx").on(table.period, table.createdAt)],
+);
+
+/** Durchsuchbares Wissen (Etappe 3: Best Hooks, Funnels, Prompts). */
+export const knowledgeItems = pgTable(
+  "knowledge_items",
+  {
+    id: serial("id").primaryKey(),
+    kind: varchar("kind", { length: 48 }).notNull(),
+    title: varchar("title", { length: 220 }).notNull(),
+    content: text("content").notNull().default(""),
+    tags: jsonb("tags").$type<string[]>().notNull().default([]),
+    confidence: numeric("confidence", { precision: 5, scale: 4 }).notNull().default("0"),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("knowledge_items_kind_idx").on(table.kind, table.createdAt),
+    index("knowledge_items_title_idx").on(table.title),
+  ],
+);
+
+export type MissionRow = typeof missions.$inferSelect;
+export type InsertMissionRow = typeof missions.$inferInsert;
+export type AgentRow = typeof agents.$inferSelect;
+export type InsertAgentRow = typeof agents.$inferInsert;
+export type AgentEventRow = typeof agentEvents.$inferSelect;
+export type InsertAgentEventRow = typeof agentEvents.$inferInsert;
+export type DecisionRow = typeof decisions.$inferSelect;
+export type InsertDecisionRow = typeof decisions.$inferInsert;
+export type InfluencerRow = typeof influencers.$inferSelect;
+export type InsertInfluencerRow = typeof influencers.$inferInsert;
+export type ApprovalRow = typeof approvals.$inferSelect;
+export type InsertApprovalRow = typeof approvals.$inferInsert;
+export type RevenueMetricRow = typeof revenueMetrics.$inferSelect;
+export type InsertRevenueMetricRow = typeof revenueMetrics.$inferInsert;
+export type KnowledgeItemRow = typeof knowledgeItems.$inferSelect;
+export type InsertKnowledgeItemRow = typeof knowledgeItems.$inferInsert;
