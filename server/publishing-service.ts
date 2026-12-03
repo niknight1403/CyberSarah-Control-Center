@@ -140,6 +140,15 @@ export async function enqueueApprovedContentDraft(
 ): Promise<{ inserted: boolean; jobId: number | null }> {
   const db = await getDb();
   if (!db) throw new Error("Datenbank nicht verfuegbar — freigegebener Content nicht einreihbar.");
+  return enqueueApprovedContentDraftDb(db, userOpenId, draft);
+}
+
+/** Shared write path; the approval flow supplies its own transaction. */
+export async function enqueueApprovedContentDraftDb(
+  db: Pick<NonNullable<Awaited<ReturnType<typeof getDb>>>, "select" | "insert">,
+  userOpenId: string,
+  draft: { id: number; personaId: string; platform: string; topic: string; content: string },
+): Promise<{ inserted: boolean; jobId: number | null }> {
   const content = draft.content.trim();
   if (!userOpenId || !Number.isSafeInteger(draft.id) || draft.id < 1 || content.length < 10) throw new Error("Ungueltiger freigegebener Content-Draft.");
   const platform = draft.platform.trim().toLowerCase();
