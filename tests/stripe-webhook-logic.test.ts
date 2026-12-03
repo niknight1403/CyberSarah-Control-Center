@@ -61,7 +61,7 @@ describe("stripe-webhook-logic", () => {
   });
 
   it("markiert invoice.payment_failed als past_due", () => {
-    const effect = mapStripeEventToEffect(event("invoice.payment_failed", { ...SUBSCRIPTION, status: "open" }));
+    const effect = mapStripeEventToEffect(event("invoice.payment_failed", { id: "in_789", status: "open", subscription: "sub_123" }));
     expect(effect).toEqual({ kind: "mark_subscription_status", stripeSubscriptionId: "sub_123", status: "past_due" });
   });
 
@@ -74,5 +74,38 @@ describe("stripe-webhook-logic", () => {
     expect(mapStripeEventToEffect(event("customer.subscription.created", { id: "kein-sub" }))).toEqual({ kind: "ignore" });
     expect(isHandledEventType("customer.subscription.updated")).toBe(true);
     expect(isHandledEventType("checkout.session.completed")).toBe(false);
+  });
+
+  it("liest einfache und aufgeklappte Rechnungsreferenzen beider Strukturen", () => {
+    const references = [
+      { subscription: "sub_123" },
+      { subscription: { id: "sub_123" } },
+      { parent: { subscription_details: { subscription: "sub_123" } } },
+      { parent: { subscription_details: { subscription: { id: "sub_123" } } } },
+      { subscription: "sub_123", parent: { subscription_details: { subscription: { id: "sub_123" } } } },
+      { subscription: null, parent: { subscription_details: { subscription: "sub_123" } } },
+    ];
+    for (const reference of references) {
+      expect(mapStripeEventToEffect(event("invoice.payment_failed", { id: "in_789", ...reference })))
+        .toEqual({ kind: "mark_subscription_status", stripeSubscriptionId: "sub_123", status: "past_due" });
+    }
+  });
+
+  it("ignoriert fehlende, ungueltige und widerspruechliche Rechnungsreferenzen", () => {
+    const invoices = [
+      null, undefined, false, 42, "sub_123", [], {},
+      { id: "in_789", status: "open", customer: "cus_456" },
+      { ...SUBSCRIPTION, status: "open" },
+      { subscription: "in_789" }, { subscription: "" },
+      { subscription: " sub_123" }, { subscription: "sub_123\n" },
+      { subscription: 42 }, { subscription: {} }, { subscription: [] },
+      { subscription: { id: 42 } },
+      { parent: { subscription_details: { subscription: "in_789" } } },
+      { subscription: "sub_123", parent: { subscription_details: { subscription: "sub_456" } } },
+      { subscription: "in_789", parent: { subscription_details: { subscription: "sub_123" } } },
+    ];
+    for (const invoice of invoices) {
+      expect(mapStripeEventToEffect(event("invoice.payment_failed", invoice))).toEqual({ kind: "ignore" });
+    }
   });
 });

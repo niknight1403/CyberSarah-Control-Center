@@ -5,10 +5,9 @@
  */
 import { z } from "zod";
 
-import { DRAFT_ENGINE_RUN_NOW_BUDGET_MS, decideDraft, listDraftQueue, restorePendingDraft, runDraftEngine } from "./draft-engine";
+import { DRAFT_ENGINE_RUN_NOW_BUDGET_MS, decideDraft, listDraftQueue, runDraftEngine } from "./draft-engine";
 import { buildDraftQueueView, type DraftRow } from "../lib/draft-engine-logic";
 import { adminProcedure, router } from "./_core/trpc";
-import { enqueueApprovedContentDraft, findPublishingJobForSourceDraft } from "./publishing-service";
 
 function serializeRow(row: Awaited<ReturnType<typeof listDraftQueue>>[number]): DraftRow {
   return {
@@ -37,42 +36,9 @@ export const draftEngineRouter = router({
     .input(z.object({ id: z.number().int().positive(), action: z.enum(["approve", "reject"]) }))
     .mutation(async ({ input, ctx }) => {
       const decidedBy = ctx.user.openId;
-      const row = await decideDraft(input.id, input.action, String(decidedBy));
-      if (!row) return { ok: false as const, reason: "Entwurf nicht (mehr) offen — vielleicht schon entschieden." };
-      let processing: { inserted: boolean; jobId: number | null } | null = null;
-      if (input.action === "approve" && row.kind === "content") {
-        const payload = row.payload as { personaId?: unknown; platform?: unknown; topic?: unknown; content?: unknown };
-        if ([payload.personaId, payload.platform, payload.topic, payload.content].every((value) => typeof value === "string")) {
-          try {
-            processing = await enqueueApprovedContentDraft(String(decidedBy), {
-              id: row.id, personaId: String(payload.personaId), platform: String(payload.platform),
-              topic: String(payload.topic), content: String(payload.content),
-            });
-          } catch (error) {
-            // A response can be lost after the insert committed, or a
-            // reconciler can enqueue concurrently. Never reopen/reject a
-            // draft when an executable job already exists for this source.
-            const existingJobId = await findPublishingJobForSourceDraft(row.id);
-            if (existingJobId !== null) {
-              return {
-                ok: true as const,
-                row: serializeRow(row),
-                processing: { inserted: false, jobId: existingJobId },
-              };
-            }
-            const restored = await restorePendingDraft(row.id, String(decidedBy));
-            const detail = error instanceof Error ? error.message : "unbekannter Fehler";
-            return {
-              ok: false as const,
-              reason: restored
-                ? `Freigabe nicht abgeschlossen: Publishing-Queue konnte nicht erstellt werden (${detail}). Der Entwurf bleibt offen.`
-                : `Freigabe konnte nicht verifiziert abgeschlossen werden (${detail}). Bitte Queue und Entwurf prüfen.`,
-              processing: null,
-            };
-          }
-        }
-      }
-      return { ok: true as const, row: serializeRow(row), processing };
+      const decision = await decideDraft(input.id, input.action, String(decidedBy));
+      if (!decision) return { ok: false as const, reason: "Entwurf nicht (mehr) offen — vielleicht schon entschieden." };
+      return { ok: true as const, row: serializeRow(decision.row), processing: decision.processing };
     }),
 
   /**

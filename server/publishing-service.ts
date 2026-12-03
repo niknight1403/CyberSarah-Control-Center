@@ -140,6 +140,15 @@ export async function enqueueApprovedContentDraft(
 ): Promise<{ inserted: boolean; jobId: number | null }> {
   const db = await getDb();
   if (!db) throw new Error("Datenbank nicht verfuegbar — freigegebener Content nicht einreihbar.");
+  return enqueueApprovedContentDraftDb(db, userOpenId, draft);
+}
+
+/** Shared write path; the approval flow supplies its own transaction. */
+export async function enqueueApprovedContentDraftDb(
+  db: Pick<NonNullable<Awaited<ReturnType<typeof getDb>>>, "select" | "insert">,
+  userOpenId: string,
+  draft: { id: number; personaId: string; platform: string; topic: string; content: string },
+): Promise<{ inserted: boolean; jobId: number | null }> {
   const content = draft.content.trim();
   if (!userOpenId || !Number.isSafeInteger(draft.id) || draft.id < 1 || content.length < 10) throw new Error("Ungueltiger freigegebener Content-Draft.");
   const platform = draft.platform.trim().toLowerCase();
@@ -155,19 +164,6 @@ export async function enqueueApprovedContentDraft(
   const [existing] = await db.select({id:publishingJobs.id}).from(publishingJobs)
     .where(and(eq(publishingJobs.userOpenId,userOpenId),eq(publishingJobs.sourceDraftId,draft.id))).limit(1);
   return { inserted: false, jobId: existing?.id ?? null };
-}
-
-/** Checks every owner scope because recovery must not reopen a draft that
- * reconciliation or another administrator has already queued. */
-export async function findPublishingJobForSourceDraft(draftId: number): Promise<number | null> {
-  const db = await getDb();
-  if (!db || !Number.isSafeInteger(draftId) || draftId < 1) return null;
-  const [job] = await db
-    .select({ id: publishingJobs.id })
-    .from(publishingJobs)
-    .where(eq(publishingJobs.sourceDraftId, draftId))
-    .limit(1);
-  return job?.id ?? null;
 }
 
 export async function enqueueCampaignForUser(

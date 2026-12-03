@@ -16,7 +16,7 @@ import {
   entitlementsForRole,
   type SubscriptionTier,
 } from "../lib/subscription-tiers-logic";
-import { normalizeSubscriptionStatus, subscriptionPriceId } from "../lib/stripe-webhook-logic";
+import { invoiceSubscriptionId, normalizeSubscriptionStatus, subscriptionPriceId } from "../lib/stripe-webhook-logic";
 import { readSubscriptionLifecycle } from "../lib/subscription-lifecycle-logic";
 import { webhookAggregateKey } from "../lib/stripe-event-idempotency-logic";
 import { claimStripeWebhookEvent, completeStripeWebhookEvent, failStripeWebhookEvent } from "./stripe-webhook-ledger";
@@ -339,13 +339,10 @@ async function syncInvoiceSubscription(
   stripe: Stripe,
   invoice: Stripe.Invoice,
 ) {
-  const subscriptionReference =
-    invoice.parent?.subscription_details?.subscription;
-  if (!subscriptionReference) return;
-  const subscription =
-    typeof subscriptionReference === "string"
-      ? await stripe.subscriptions.retrieve(subscriptionReference)
-      : subscriptionReference;
+  const subscriptionId = invoiceSubscriptionId(invoice);
+  if (!subscriptionId) return;
+  // Read the current subscription, not a potentially stale expanded snapshot.
+  const subscription = await stripe.subscriptions.retrieve(subscriptionId);
   await syncStripeSubscription(subscription);
 }
 
@@ -553,7 +550,7 @@ export async function processStripeWebhook(
 
   const seen = deps?.markEventSeen ?? markEventSeen;
   // Sprint 25 — dauerhafte Idempotenz zuerst: Postgres-Beleg je Event-ID.
-  // Die In-Memory-Pruefung bleibt als Fallback, wenn keine Datenbank erreichbar ist.
+  // Keine produktive Verarbeitung ohne dauerhaften Claim: Stripe soll erneut zustellen.
   let ledgerActive = false;
   if (event.id && !deps?.markEventSeen) {
     try {
@@ -567,6 +564,9 @@ export async function processStripeWebhook(
         createdAtMs: typeof event.created === "number" ? event.created * 1000 : null,
       });
       ledgerActive = claim.available;
+      if (!ledgerActive) {
+        throw new StripeWebhookProcessingError("Stripe-Idempotenz-Beleg nicht verfügbar; erneut zustellen.");
+      }
       if (claim.available) {
         if (claim.decision === "duplicate_skip") {
           return { received: true, eventType: event.type, duplicate: true as const };
@@ -582,7 +582,8 @@ export async function processStripeWebhook(
       }
     } catch (ledgerError) {
       if (ledgerError instanceof StripeWebhookProcessingError) throw ledgerError;
-      console.warn("[StripeWebhook] Idempotenz-Beleg nicht schreibbar; Fallback auf Speicher-Dedupe.", String(ledgerError));
+      markRevenueWebhookFailure("stripe", "processing", event.type);
+      throw new StripeWebhookProcessingError("Stripe-Idempotenz-Beleg nicht schreibbar; erneut zustellen.");
     }
   }
   // A failed delivery must NEVER be acknowledged as processed. Check only
