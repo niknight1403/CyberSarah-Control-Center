@@ -68,10 +68,10 @@ export function managedLlmEnvFromProcess(env: Record<string, string | undefined>
     groqBaseUrl: read("AI_GROQ_BASE_URL"),
     openrouterApiKey: read("AI_OPENROUTER_API_KEY", "OPENROUTER_API_KEY"),
     openrouterBaseUrl: read("AI_OPENROUTER_BASE_URL"),
-    openrouterReferer: read("APP_BASE_URL"),
+    openrouterReferer: read("AI_OPENROUTER_REFERER", "APP_BASE_URL"),
     customApiKey: read("AI_CUSTOM_API_KEY", "CUSTOM_OPENAI_API_KEY"),
     customBaseUrl: read("AI_CUSTOM_BASE_URL", "CUSTOM_OPENAI_BASE_URL"),
-    allowPaidFallback: read("AI_ALLOW_PAID_LLM_FALLBACK") === "true",
+    allowPaidFallback: read("AI_ALLOW_PAID_LLM_FALLBACK")?.toLowerCase() === "true",
   };
 }
 
@@ -117,7 +117,7 @@ export function resolveManagedLlmEndpoint(env: ManagedLlmEnv): ManagedLlmEndpoin
   const customUrl = clean(env.customBaseUrl);
   if (customKey && customUrl) {
     return {
-      url: `${customUrl.replace(/\/+$/, "")}/chat/completions`,
+      url: openAiCompatibleChatUrl(customUrl),
       apiKey: customKey,
       source: "custom",
     };
