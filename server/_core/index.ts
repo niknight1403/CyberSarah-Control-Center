@@ -26,7 +26,7 @@ import { registerRenderProxy } from "./renderProxy";
 import { appRouter } from "../routers";
 import { getDb } from "../db";
 import { funnelCampaigns } from "../../drizzle/schema";
-import { eq, sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { renderLandingHtml, type LandingFunnelPayload } from "../../lib/digistore24-launch-logic";
 import { createContext } from "./context";
 import {
@@ -40,7 +40,11 @@ import { sdk } from "./sdk";
 import { createSecurityMiddleware } from "./security";
 import { handleDigistore24Ipn } from "../digistore24-ipn";
 import { syncDigistore24Commissions } from "../digistore24-api";
-import { resolveDigistore24IpnSecret } from "../../lib/digistore24-ipn-config";
+import { resolveDigistore24IpnSecrets } from "../../lib/digistore24-ipn-config";
+import { conversionEvents } from "../../drizzle/schema";
+import { runProductAutopilot, productAutopilotStatus } from "../product-autopilot";
+import { resolveXToken, xTokenDiagnostics } from "../x-token-service";
+import { retryFailedJobsControlled } from "../publishing-retry-service";
 import { checkDatabaseHealth } from "../db";
 import { assertCoreSchemaOnStartup, checkCoreTables } from "../schema-health";
 import { runOutreachCycle } from "../outreach-worker-service";
@@ -52,6 +56,7 @@ import { restoreRouterState } from "../model-router";
 // Sprint 196 — Autonomer Route-Rotations-Agent (Gratis-Kette, Admin-Vollzugriff).
 import { restoreRouteRotationState } from "../route-rotation-agent";
 import { runDraftEngine } from "../draft-engine";
+import { resolveUncertainPublishing } from "../publishing-auto-resolution";
 import { runRevenueAutopilot } from "../revenue-autopilot";
 import { runControlCenterAutopilot } from "../control-center-autopilot";
 import { redactAutopilotLog } from "../../lib/autopilot-log-safety";
@@ -69,6 +74,7 @@ import { agenticLoopTelemetryBus } from "../agentic-loop-telemetry";
 import { isValidLoopSessionId } from "../../lib/agentic-loop-telemetry-logic";
 import { registerAgentforgeTelemetryRoutes } from "../agentforge-telemetry";
 import { registerApiV1Routes } from "../api-v1";
+import { registerObservabilityHub } from "../observability-hub";
 import { revenueLoopHistory, runRevenueLoopIteration } from "../revenue-loop-orchestrator";
 
 async function requireBillingUser(req: express.Request, res: express.Response) {
@@ -186,6 +192,8 @@ async function startServer() {
   // Agentforge-Telemetrie: POST /api/agentforge/events,
   // POST /api/agentforge/checkpoints, GET /api/agentforge/stream
   registerAgentforgeTelemetryRoutes(app);
+  // Unified read-only revenue, funnel and Prometheus observability API.
+  registerObservabilityHub(app);
   // v1-API: Health, Agenten-Lauf, LLM-Kaskade, Nutzungsbericht, Onboarding.
   registerApiV1Routes(app);
 
@@ -250,9 +258,9 @@ async function startServer() {
   // Commissionen via REST-API — geschuetzt durch die IPN-Passphrase als
   // X-Sync-Key (kein offener Trigger). Idempotent wie der IPN-Pfad.
   app.post("/api/v1/webhooks/digistore24-sync", async (req, res) => {
-    const expectedKey = resolveDigistore24IpnSecret();
+    const acceptedKeys = resolveDigistore24IpnSecrets();
     const providedKey = (req.header("x-sync-key") ?? "").trim();
-    if (!expectedKey || providedKey !== expectedKey) {
+    if (!acceptedKeys.length || !acceptedKeys.includes(providedKey)) {
       res.status(401).json({ ok: false, detail: "Ungültiger Sync-Key." });
       return;
     }
@@ -528,6 +536,26 @@ async function startServer() {
     }
   });
 
+  // Sprint 11 — Autonome Aufloesung ungeklaerter Veroeffentlichungen:
+  // prueft (nur lesend) auf der Plattform, ob der Beitrag existiert, und
+  // schliesst den Vorgang nachweisbar ab. Ohne Nachweis bleibt er beim
+  // Menschen. Es wird nie gesendet und nie erneut gepostet.
+  app.post("/api/cron/publishing-resolution", async (req, res) => {
+    const configuredToken = process.env.METRICS_TOKEN?.trim();
+    if (!configuredToken || req.header("authorization") !== `Bearer ${configuredToken}`) {
+      res.status(401).json({ error: "Nicht autorisiert." });
+      return;
+    }
+    try {
+      const result = await resolveUncertainPublishing();
+      console.info("[Publishing-Resolution] Lauf abgeschlossen:", JSON.stringify(result.summary));
+      res.json({ ok: true, result, timestamp: Date.now() });
+    } catch (error) {
+      console.error("[Publishing-Resolution] Lauf fehlgeschlagen:", error);
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : "unbekannter Fehler" });
+    }
+  });
+
   // Revenue-Autopilot: bewertet reale Funnel-/Stripe-/Affiliate-Signale
   // und legt nur deduplizierte, messbare Experimente als pending Drafts ab.
   // Autonomer Revenue-Loop: ein Durchlauf (messen → priorisieren → handeln als
@@ -646,6 +674,150 @@ async function startServer() {
       return false;
     }
   };
+
+  /**
+   * Produkt-Autopilot: legt faellige Produkte autonom bei Digistore24 an.
+   * Auth wie bei den anderen Cron-Routen (Bearer METRICS_TOKEN).
+   */
+  /**
+   * IPN-Eingang nachweisen: letzte Digistore24-Ereignisse, ohne Kaeuferdaten.
+   * Damit ist ein echtes Testereignis von Digistore24 in Sekunden pruefbar,
+   * statt es aus dem Dashboard zu erraten.
+   */
+  app.get("/api/digistore24/ipn-status", async (req, res) => {
+    const configuredToken = process.env.METRICS_TOKEN?.trim();
+    if (!configuredToken || req.header("authorization") !== `Bearer ${configuredToken}`) {
+      res.status(401).json({ error: "Nicht autorisiert." });
+      return;
+    }
+    const db = await getDb();
+    if (!db) {
+      res.status(503).json({ ok: false, detail: "Datenbank nicht verfuegbar." });
+      return;
+    }
+    const rows = await db
+      .select({
+        orderKey: conversionEvents.orderKey,
+        eventType: conversionEvents.eventType,
+        amountCents: conversionEvents.amountCents,
+        commissionCents: conversionEvents.commissionCents,
+        currency: conversionEvents.currency,
+        productSlug: conversionEvents.productSlug,
+        occurredAt: conversionEvents.occurredAt,
+        id: conversionEvents.id,
+      })
+      .from(conversionEvents)
+      .orderBy(desc(conversionEvents.id))
+      .limit(5);
+    const secretsConfigured = (process.env.DIGISTORE24_IPN_SECRET ?? process.env.DIGISTORE24_PASSPHRASE ?? "")
+      .split(",").map((entry) => entry.trim()).filter(Boolean).length;
+    res.json({
+      ok: true,
+      secretsConfigured,
+      events: rows.map((row) => ({
+        orderKey: row.orderKey,
+        eventType: row.eventType,
+        amountCents: row.amountCents,
+        commissionCents: row.commissionCents,
+        currency: row.currency,
+        productSlug: row.productSlug,
+        occurredAt: row.occurredAt,
+        receivedAt: row.occurredAt,
+      })),
+      detail: rows.length
+        ? "IPN-Ereignisse vorhanden."
+        : "Noch kein IPN verbucht — Digistore24 hat entweder nichts gesendet oder die IPN-URL ist im Konto nicht gesetzt.",
+    });
+  });
+
+  /** X-Token: Diagnose und erzwungener Refresh (Bearer METRICS_TOKEN). */
+  app.get("/api/x-token/status", async (req, res) => {
+    const configuredToken = process.env.METRICS_TOKEN?.trim();
+    if (!configuredToken || req.header("authorization") !== `Bearer ${configuredToken}`) {
+      res.status(401).json({ error: "Nicht autorisiert." });
+      return;
+    }
+    try {
+      res.json(await xTokenDiagnostics());
+    } catch (error) {
+      res.status(500).json({ ok: false, detail: error instanceof Error ? error.message : "Diagnose fehlgeschlagen." });
+    }
+  });
+
+  app.post("/api/cron/x-token/refresh", async (req, res) => {
+    const configuredToken = process.env.METRICS_TOKEN?.trim();
+    if (!configuredToken || req.header("authorization") !== `Bearer ${configuredToken}`) {
+      res.status(401).json({ error: "Nicht autorisiert." });
+      return;
+    }
+    try {
+      const resolved = await resolveXToken({ force: true });
+      res.status(resolved.token ? 200 : 503).json({
+        ok: Boolean(resolved.token),
+        refreshed: resolved.refreshed,
+        detail: resolved.reason ?? (resolved.refreshed ? "Token erneuert." : "Token unveraendert."),
+      });
+    } catch (error) {
+      res.status(500).json({ ok: false, detail: error instanceof Error ? error.message : "Refresh fehlgeschlagen." });
+    }
+  });
+
+  /** Fehlgeschlagene Publikations-Jobs kontrolliert erneut einplanen. */
+  app.post("/api/cron/publishing-retry", async (req, res) => {
+    const configuredToken = process.env.METRICS_TOKEN?.trim();
+    if (!configuredToken || req.header("authorization") !== `Bearer ${configuredToken}`) {
+      res.status(401).json({ error: "Nicht autorisiert." });
+      return;
+    }
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const limit = Number(body.limit ?? 25);
+    try {
+      const result = await retryFailedJobsControlled({
+        limit: Number.isFinite(limit) ? limit : 25,
+        dryRun: body.dryRun === true,
+      });
+      console.info("[Publishing-Retry]", JSON.stringify({ requeued: result.requeued, skipped: result.skipped.length }));
+      res.status(result.ok ? 200 : 503).json(result);
+    } catch (error) {
+      res.status(500).json({ ok: false, detail: error instanceof Error ? error.message : "Wiederaufnahme fehlgeschlagen." });
+    }
+  });
+
+  app.post("/api/cron/product-autopilot", async (req, res) => {
+    const configuredToken = process.env.METRICS_TOKEN?.trim();
+    if (!configuredToken || req.header("authorization") !== `Bearer ${configuredToken}`) {
+      res.status(401).json({ error: "Nicht autorisiert." });
+      return;
+    }
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const maxProducts = Number(body.maxProducts ?? 1);
+    try {
+      const result = await runProductAutopilot({
+        maxProducts: Number.isFinite(maxProducts) ? maxProducts : 1,
+        dryRun: body.dryRun === true,
+        force: body.force === true,
+      });
+      console.info("[Produkt-Autopilot] Lauf:", JSON.stringify({
+        mode: result.mode, created: result.created.length, failed: result.failed.length, detail: result.detail ?? null,
+      }));
+      res.status(result.ok ? 200 : 503).json(result);
+    } catch (error) {
+      res.status(500).json({ ok: false, detail: error instanceof Error ? error.message : "Autopilot-Fehler." });
+    }
+  });
+
+  app.get("/api/product-autopilot/status", async (req, res) => {
+    const configuredToken = process.env.METRICS_TOKEN?.trim();
+    if (!configuredToken || req.header("authorization") !== `Bearer ${configuredToken}`) {
+      res.status(401).json({ error: "Nicht autorisiert." });
+      return;
+    }
+    try {
+      res.json(await productAutopilotStatus());
+    } catch (error) {
+      res.status(500).json({ ok: false, detail: error instanceof Error ? error.message : "Status nicht lesbar." });
+    }
+  });
 
   app.get("/api/runtime/status", async (req, res) => {
     if (!(await requireRuntimeUser(req, res))) return;

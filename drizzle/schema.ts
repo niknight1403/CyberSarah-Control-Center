@@ -414,6 +414,8 @@ export const funnelCampaigns = pgTable("funnel_campaigns", {
   metric: varchar("metric", { length: 200 }).notNull(),
   /** awaiting_approval | live | paused | rejected */
   status: varchar("status", { length: 32 }).default("awaiting_approval").notNull(),
+  /** Block 2: Eigentuemer-Konto (NULL = Altbestand, nur fuer Admins sichtbar). */
+  ownerOpenId: varchar("ownerOpenId", { length: 64 }),
   /** Affiliate-Link inkl. Tracking-Parameter (nach Freigabe gesetzt). */
   affiliateUrl: varchar("affiliateUrl", { length: 800 }),
   /** Oeffentlicher Landing-Slug (nur live-Kampagnen werden ausgeliefert). */
@@ -730,3 +732,369 @@ export const creditLedgerEntries = pgTable("credit_ledger_entries", {
 ]);
 
 export type CreditLedgerEntryRow = typeof creditLedgerEntries.$inferSelect;
+
+/**
+ * Sprint 194 (Master-Prompt Phase 2) — Multi-MCP-Server-Registry.
+ *
+ * Bisher steuerte genau eine Umgebungsvariable (MCP_SERVER_URL) den einen
+ * Remote-MCP-Server. Diese Tabelle haelt beliebig viele Server mit eigenem
+ * Berechtigungsprofil, Kostenprofil, Health-Zustand und Tool-Cache.
+ *
+ * Bewusst KEINE Secrets in der Tabelle: `credentialEnvVar` nennt nur den
+ * NAMEN der Umgebungsvariable, deren Wert der Server beim Aufruf als
+ * Bearer-Token einsetzt. Der Wert selbst bleibt ausserhalb der Datenbank.
+ */
+export const mcpServers = pgTable("mcp_servers", {
+  id: serial("id").primaryKey(),
+  /** Stabiler Slug (auch Routing-Schluessel fuer "server::tool"). */
+  serverKey: varchar("server_key", { length: 64 }).notNull(),
+  name: varchar("name", { length: 120 }).notNull(),
+  baseUrl: text("base_url").notNull(),
+  transport: varchar("transport", { length: 24 }).notNull().default("streamable-http"),
+  /** Verliehene Berechtigungen (read/network/write/shell/filesystem). */
+  permissions: jsonb("permissions").$type<string[]>().notNull().default([]),
+  /** Name der ENV-Variable mit dem Bearer-Token — nie der Wert. */
+  credentialEnvVar: varchar("credential_env_var", { length: 80 }),
+  /** free | metered | unknown — Kostenprofil fuer Budget-Entscheidungen. */
+  costProfile: varchar("cost_profile", { length: 16 }).notNull().default("unknown"),
+  enabled: boolean("enabled").notNull().default(true),
+  /** manual | assisted | autonomous — Freigabemodus fuer Werkzeugaufrufe. */
+  governanceMode: varchar("governance_mode", { length: 16 }).notNull().default("assisted"),
+  notes: text("notes"),
+  /** Letzter Health-Zustand (unchecked/healthy/degraded/stale/unreachable/disabled). */
+  healthStatus: varchar("health_status", { length: 16 }).notNull().default("unchecked"),
+  healthScore: integer("health_score"),
+  consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+  lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+  lastOkAt: timestamp("last_ok_at", { withTimezone: true }),
+  lastErrorAt: timestamp("last_error_at", { withTimezone: true }),
+  lastError: varchar("last_error", { length: 300 }),
+  /** Server-Selbstauskunft aus initialize (Name/Version). */
+  serverName: varchar("server_name", { length: 120 }),
+  serverVersion: varchar("server_version", { length: 60 }),
+  /** Zuletzt entdeckte Tool-Deskriptoren (Cache, keine Live-Wahrheit). */
+  tools: jsonb("tools").$type<Array<Record<string, unknown>>>().notNull().default([]),
+  toolsDiscoveredAt: timestamp("tools_discovered_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("mcp_servers_key_idx").on(table.serverKey),
+  index("mcp_servers_enabled_idx").on(table.enabled, table.healthStatus),
+]);
+
+export type McpServerRow = typeof mcpServers.$inferSelect;
+export type InsertMcpServerRow = typeof mcpServers.$inferInsert;
+
+/**
+ * Sprint 3 — Governance je Werkzeug: Fähigkeitsprofil, Risikostufe und
+ * Entscheidung werden aus dem Deskriptor abgeleitet und mit dem Fingerprint
+ * des Schemas gespeichert. Ändert der Server das Schema, ist die alte
+ * Freigabe damit nicht mehr gültig (Signatur weicht ab).
+ */
+export const mcpToolGovernance = pgTable("mcp_tool_governance", {
+  id: serial("id").primaryKey(),
+  serverKey: varchar("server_key", { length: 64 }).notNull(),
+  toolName: varchar("tool_name", { length: 120 }).notNull(),
+  capabilities: jsonb("capabilities").$type<string[]>().notNull().default([]),
+  primaryCapability: varchar("primary_capability", { length: 32 }).notNull().default("other"),
+  riskLevel: varchar("risk_level", { length: 16 }).notNull().default("low"),
+  decision: varchar("decision", { length: 24 }).notNull().default("approval_required"),
+  reasons: jsonb("reasons").$type<string[]>().notNull().default([]),
+  signature: varchar("signature", { length: 64 }).notNull().default(""),
+  reviewedBy: varchar("reviewed_by", { length: 255 }),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("mcp_tool_governance_key_idx").on(table.serverKey, table.toolName),
+  index("mcp_tool_governance_risk_idx").on(table.riskLevel, table.decision),
+]);
+
+export type McpToolGovernanceRow = typeof mcpToolGovernance.$inferSelect;
+export type InsertMcpToolGovernanceRow = typeof mcpToolGovernance.$inferInsert;
+
+/** Sprint 3 — Freigabeanfragen (Human-in-the-Loop) fuer kritische Werkzeuge. */
+export const mcpApprovals = pgTable("mcp_approvals", {
+  id: serial("id").primaryKey(),
+  serverKey: varchar("server_key", { length: 64 }).notNull(),
+  toolName: varchar("tool_name", { length: 120 }).notNull(),
+  riskLevel: varchar("risk_level", { length: 16 }).notNull().default("high"),
+  status: varchar("status", { length: 16 }).notNull().default("pending"),
+  reason: varchar("reason", { length: 500 }),
+  argsPreview: jsonb("args_preview").$type<Record<string, unknown>>().notNull().default({}),
+  requestedBy: varchar("requested_by", { length: 255 }),
+  decidedBy: varchar("decided_by", { length: 255 }),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("mcp_approvals_status_idx").on(table.status, table.createdAt),
+  index("mcp_approvals_tool_idx").on(table.serverKey, table.toolName),
+]);
+
+export type McpApprovalRow = typeof mcpApprovals.$inferSelect;
+export type InsertMcpApprovalRow = typeof mcpApprovals.$inferInsert;
+
+/**
+ * Sprint 4 — Credential Vault je MCP-Server. Alle Geheimnisse liegen
+ * ausschliesslich verschluesselt (AES-256-GCM, bestehende Provider-Key-
+ * Infrastruktur) in `encrypted_payload`; nach aussen gehen nur Metadaten und
+ * eine maskierte Vorschau. ENV-Referenzen bleiben als Fallback bestehen.
+ */
+export const mcpCredentials = pgTable("mcp_credentials", {
+  id: serial("id").primaryKey(),
+  serverKey: varchar("server_key", { length: 64 }).notNull(),
+  kind: varchar("kind", { length: 32 }).notNull().default("bearer"),
+  /** AES-256-GCM: iv:tag:ciphertext (hex). JSON je nach kind. */
+  encryptedPayload: text("encrypted_payload").notNull(),
+  maskedPreview: varchar("masked_preview", { length: 48 }).notNull().default(""),
+  tokenUrl: text("token_url"),
+  scopes: jsonb("scopes").$type<string[]>().notNull().default([]),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  lastError: varchar("last_error", { length: 300 }),
+  createdBy: varchar("created_by", { length: 255 }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("mcp_credentials_server_idx").on(table.serverKey),
+]);
+
+export type McpCredentialRow = typeof mcpCredentials.$inferSelect;
+export type InsertMcpCredentialRow = typeof mcpCredentials.$inferInsert;
+
+/**
+ * Sprint 5 — Circuit-Breaker-Zustand je Server/Werkzeug. Wird vom Supervisor
+ * geschrieben und gelesen; ein Verlust ist unkritisch (Kreis startet geschlossen).
+ */
+export const mcpCircuits = pgTable("mcp_circuits", {
+  id: serial("id").primaryKey(),
+  serverKey: varchar("server_key", { length: 64 }).notNull(),
+  toolName: varchar("tool_name", { length: 120 }),
+  state: varchar("state", { length: 16 }).notNull().default("closed"),
+  consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+  openUntil: timestamp("open_until", { withTimezone: true }),
+  openedAt: timestamp("opened_at", { withTimezone: true }),
+  halfOpenAttempts: integer("half_open_attempts").notNull().default(0),
+  lastFailureKind: varchar("last_failure_kind", { length: 24 }),
+  lastError: varchar("last_error", { length: 300 }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("mcp_circuits_key_idx").on(table.serverKey, table.toolName),
+]);
+
+export type McpCircuitRow = typeof mcpCircuits.$inferSelect;
+export type InsertMcpCircuitRow = typeof mcpCircuits.$inferInsert;
+
+/**
+ * Sprint 6 — Agent Factory: pruefbare Agentenspezifikation. Werkzeuge werden
+ * separat in mcpAgentGrants vergeben, damit Rechte ohne Prompt-Aenderung
+ * entzogen werden koennen.
+ */
+export const mcpAgentSpecs = pgTable("mcp_agent_specs", {
+  id: serial("id").primaryKey(),
+  agentKey: varchar("agent_key", { length: 48 }).notNull(),
+  name: varchar("name", { length: 80 }).notNull(),
+  role: varchar("role", { length: 24 }).notNull(),
+  purpose: text("purpose").notNull(),
+  systemPrompt: text("system_prompt").notNull(),
+  security: jsonb("security").notNull(),
+  acceptanceTests: jsonb("acceptance_tests").notNull().default([]),
+  qualityCriteria: jsonb("quality_criteria").notNull().default([]),
+  monitoring: jsonb("monitoring").notNull().default([]),
+  warnings: jsonb("warnings").notNull().default([]),
+  version: integer("version").notNull().default(1),
+  status: varchar("status", { length: 16 }).notNull().default("draft"),
+  createdBy: varchar("created_by", { length: 64 }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("mcp_agent_specs_key_idx").on(table.agentKey),
+  index("mcp_agent_specs_status_idx").on(table.status),
+]);
+
+export const mcpAgentGrants = pgTable("mcp_agent_grants", {
+  id: serial("id").primaryKey(),
+  agentId: integer("agent_id")
+    .notNull()
+    .references(() => mcpAgentSpecs.id, { onDelete: "cascade" }),
+  serverKey: varchar("server_key", { length: 64 }).notNull(),
+  toolName: varchar("tool_name", { length: 120 }).notNull(),
+  riskLevel: varchar("risk_level", { length: 16 }).notNull(),
+  purpose: varchar("purpose", { length: 200 }).notNull().default(""),
+}, (table) => [
+  uniqueIndex("mcp_agent_grants_unique_idx").on(table.agentId, table.serverKey, table.toolName),
+  index("mcp_agent_grants_agent_idx").on(table.agentId),
+]);
+
+export type McpAgentSpecRow = typeof mcpAgentSpecs.$inferSelect;
+export type InsertMcpAgentSpecRow = typeof mcpAgentSpecs.$inferInsert;
+export type McpAgentGrantRow = typeof mcpAgentGrants.$inferSelect;
+
+/**
+ * Sprint 7 — Team-Orchestrierung: Momentaufnahme eines Plans (Aufgaben,
+ * Zuweisungen, Reihenfolge, Kosten, Budgetaufteilung).
+ */
+export const mcpTeamPlans = pgTable("mcp_team_plans", {
+  id: serial("id").primaryKey(),
+  objective: text("objective").notNull(),
+  plan: jsonb("plan").notNull(),
+  allocations: jsonb("allocations").notNull().default({}),
+  budgetCents: integer("budget_cents").notNull(),
+  taskCount: integer("task_count").notNull().default(0),
+  openCount: integer("open_count").notNull().default(0),
+  status: varchar("status", { length: 16 }).notNull().default("planned"),
+  createdBy: varchar("created_by", { length: 64 }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("mcp_team_plans_status_idx").on(table.status),
+  index("mcp_team_plans_created_idx").on(table.createdAt),
+]);
+
+export type McpTeamPlanRow = typeof mcpTeamPlans.$inferSelect;
+export type InsertMcpTeamPlanRow = typeof mcpTeamPlans.$inferInsert;
+
+/**
+ * Sprint 8 — Run-Engine: persistierter Laufzustand (Schritte, Kosten, Abbruch).
+ */
+export const mcpTeamRuns = pgTable("mcp_team_runs", {
+  id: serial("id").primaryKey(),
+  planId: integer("plan_id")
+    .notNull()
+    .references(() => mcpTeamPlans.id, { onDelete: "cascade" }),
+  status: varchar("status", { length: 16 }).notNull().default("pending"),
+  state: jsonb("state").notNull(),
+  spentCents: integer("spent_cents").notNull().default(0),
+  stepsUsed: integer("steps_used").notNull().default(0),
+  abortReason: text("abort_reason"),
+  startedAt: timestamp("started_at", { withTimezone: true }),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+  createdBy: varchar("created_by", { length: 64 }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("mcp_team_runs_plan_idx").on(table.planId),
+  index("mcp_team_runs_status_idx").on(table.status),
+  index("mcp_team_runs_created_idx").on(table.createdAt),
+]);
+
+export type McpTeamRunRow = typeof mcpTeamRuns.$inferSelect;
+export type InsertMcpTeamRunRow = typeof mcpTeamRuns.$inferInsert;
+
+/**
+ * Sprint 9 — Audit jedes Werkzeugaufrufs: Schluessel/Typen und Hash der
+ * Argumente, niemals Werte.
+ */
+export const mcpExecutionAudit = pgTable("mcp_execution_audit", {
+  id: serial("id").primaryKey(),
+  runId: integer("run_id"),
+  taskId: varchar("task_id", { length: 64 }).notNull(),
+  agentKey: varchar("agent_key", { length: 48 }).notNull(),
+  serverKey: varchar("server_key", { length: 64 }).notNull(),
+  toolName: varchar("tool_name", { length: 120 }).notNull(),
+  decision: varchar("decision", { length: 24 }).notNull(),
+  riskLevel: varchar("risk_level", { length: 16 }).notNull(),
+  argKeys: jsonb("arg_keys").notNull().default({}),
+  argsHash: varchar("args_hash", { length: 64 }).notNull(),
+  costCents: integer("cost_cents").notNull().default(0),
+  durationMs: integer("duration_ms").notNull().default(0),
+  note: text("note").notNull().default(""),
+  attempt: integer("attempt").notNull().default(1),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("mcp_execution_audit_run_idx").on(table.runId),
+  index("mcp_execution_audit_created_idx").on(table.createdAt),
+  index("mcp_execution_audit_agent_idx").on(table.agentKey),
+]);
+
+export type McpExecutionAuditRow = typeof mcpExecutionAudit.$inferSelect;
+export type InsertMcpExecutionAuditRow = typeof mcpExecutionAudit.$inferInsert;
+
+/**
+ * Sprint 10 — Freigabe-Workflow: eine Freigabe deckt genau einen Aufruf und
+ * laeuft ab; Stimmen bleiben nachvollziehbar (Vier-Augen-Prinzip).
+ */
+export const mcpApprovalRequests = pgTable("mcp_approval_requests", {
+  id: serial("id").primaryKey(),
+  runId: integer("run_id").notNull(),
+  taskId: varchar("task_id", { length: 64 }).notNull(),
+  agentKey: varchar("agent_key", { length: 48 }).notNull(),
+  serverKey: varchar("server_key", { length: 64 }).notNull(),
+  toolName: varchar("tool_name", { length: 120 }).notNull(),
+  riskLevel: varchar("risk_level", { length: 16 }).notNull(),
+  reasons: jsonb("reasons").notNull().default([]),
+  argsHash: varchar("args_hash", { length: 64 }).notNull(),
+  requiredApprovals: integer("required_approvals").notNull().default(1),
+  status: varchar("status", { length: 16 }).notNull().default("pending"),
+  requestedBy: varchar("requested_by", { length: 120 }).notNull(),
+  requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  votes: jsonb("votes").notNull().default([]),
+  note: text("note").notNull().default(""),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("mcp_approval_requests_run_idx").on(table.runId),
+  index("mcp_approval_requests_status_idx").on(table.status),
+  index("mcp_approval_requests_expires_idx").on(table.expiresAt),
+]);
+
+export type McpApprovalRequestRow = typeof mcpApprovalRequests.$inferSelect;
+export type InsertMcpApprovalRequestRow = typeof mcpApprovalRequests.$inferInsert;
+
+/**
+ * Block 2 (Multi-Tenancy) — API-Schluessel je Konto (Migration 0039).
+ *
+ * Gespeichert wird nur der SHA-256-Hash; der Klartext existiert ausschliesslich
+ * im Moment der Erstellung in der Antwort. `keyPrefix` dient der Anzeige in der
+ * Schluesselliste, `scopes` ist "read" oder "write".
+ */
+export const tenantApiKeys = pgTable(
+  "tenant_api_keys",
+  {
+    id: serial("id").primaryKey(),
+    ownerOpenId: varchar("ownerOpenId", { length: 64 }).notNull(),
+    label: varchar("label", { length: 120 }).notNull(),
+    keyPrefix: varchar("keyPrefix", { length: 24 }).notNull(),
+    keyHash: varchar("keyHash", { length: 64 }).notNull(),
+    scope: varchar("scope", { length: 16 }).notNull().default("write"),
+    lastUsedAt: timestamp("lastUsedAt", { withTimezone: true }),
+    revokedAt: timestamp("revokedAt", { withTimezone: true }),
+    expiresAt: timestamp("expiresAt", { withTimezone: true }),
+    createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("tenant_api_keys_hash_idx").on(table.keyHash),
+    index("tenant_api_keys_owner_idx").on(table.ownerOpenId),
+    index("tenant_api_keys_owner_active_idx").on(table.ownerOpenId, table.revokedAt),
+  ],
+);
+
+export type TenantApiKeyRow = typeof tenantApiKeys.$inferSelect;
+export type InsertTenantApiKeyRow = typeof tenantApiKeys.$inferInsert;
+
+/**
+ * Block 2 (Multi-Tenancy) — Rollenverwaltung: jede Rollenaenderung wird
+ * protokolliert (wer, wen, von welcher Rolle zu welcher, wann, mit welcher
+ * Begruendung). Damit ist die Rechtevergabe nachvollziehbar, ohne dass
+ * personenbezogene Daten in Logdateien landen.
+ */
+export const roleChangeAudit = pgTable(
+  "role_change_audit",
+  {
+    id: serial("id").primaryKey(),
+    actorOpenId: varchar("actorOpenId", { length: 64 }).notNull(),
+    targetUserId: integer("targetUserId").notNull(),
+    targetOpenId: varchar("targetOpenId", { length: 64 }).notNull(),
+    fromRole: userRole("fromRole").notNull(),
+    toRole: userRole("toRole").notNull(),
+    reason: text("reason"),
+    createdAt: timestamp("createdAt", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("role_change_audit_target_idx").on(table.targetUserId),
+    index("role_change_audit_created_idx").on(table.createdAt),
+  ],
+);
+
+export type RoleChangeAuditRow = typeof roleChangeAudit.$inferSelect;

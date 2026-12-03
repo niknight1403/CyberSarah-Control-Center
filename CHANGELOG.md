@@ -4,6 +4,92 @@ Alle nennenswerten Aenderungen am CyberSarah Control Center werden hier
 dokumentiert. Releases folgen der Versionierung MAJOR.MINOR.PATCH;
 Sprint-Abschnitte darunter liefern die Detailtiefe je Iteration.
 
+## 11.11.2026 — Sprint 11.4: "unklar" trennt Entscheidung von kaputtem Zugang
+
+- **Problem in der Oberflaeche:** die Betriebsuebersicht zeigte `Unklar 19`. Der Zaehler vermischte zwei Dinge mit verschiedenen naechsten Schritten — Vorgaenge, die eine menschliche Entscheidung brauchen, und Vorgaenge, deren Plattformzugang unbrauchbar ist.
+- **Neu:** `summarizeUncertainBlockers` wertet die gespeicherten Fehlertexte der unklaren Vorgaenge aus und trennt Zugangsblocker (HTTP 401, `invalid_grant`, `invalid_request`) von echter Unklarheit. Ergebnis: `credentialsBlocked` je Plattform, ein Satz Handlungsanweisung je Plattform und eine Note wie "19 von 19 unklaren Vorgaengen sind durch einen unbrauchbaren Zugang blockiert, nicht durch fehlende Informationen".
+- **UI:** die Karte "Publishing – Betriebsübersicht" zeigt bei Bedarf den Block "Unklare Vorgänge: Zugang prüfen" mit Handlungsanweisung und dem maskierten letzten Grund. Kein erfundener Zustand: Grundlage sind ausschliesslich gespeicherte Fehlertexte des eigenen Kontos.
+- **Ehrlich zur Datenlage:** neue Laeufe schreiben fuer blockierte Vorgaenge keinen weiteren Fehlertext, deshalb erklaert die Karte den Unterschied zwischen altem Befund und neuem Verhalten.
+- 3 neue Tests, 4.204 Tests gruen.
+
+## 11.11.2026 — Sprint 11.3: toter X-Zugang wird zum Handlungsbedarf, nicht zu 19 Meldungen
+
+- **Befund (bewiesen):** `Grund: ... X lehnt den Token ab (HTTP 401): env: X-Refresh fehlgeschlagen (400): invalid_request Value passed for the token was invalid.` Der gespeicherte X-Refresh-Token ist tot; jede Leseabfrage scheitert, unabhaengig vom Code.
+- **Verhalten neu:** der Aufloesungslauf erkennt den abgelehnten Token an der ersten Pruefung (`HTTP 401` / `invalid_grant`), ueberspringt danach alle weiteren Vorgaenge dieser Plattform und meldet `Zugang blockiert: x=<n>` plus `Blocker: <grund>`. Ein Vorflug ueber den Token-Service half nicht, weil `resolveXToken` den abgelaufenen Env-Bootstrap weiterhin als Token zurueckgibt.
+- **Wichtig:** das ist keine stille Ausnahme. Die Vorgaenge bleiben offen und erscheinen weiter in der Warteschlange — nur ohne 19-fache Wiederholung derselben Ursache.
+- `isPermanentCredentialFailure` trennt Zugangsfehler (401/`invalid_grant`/`invalid_request`) von Netz- und Providerstoerungen (503 usw.). 2 neue Tests, 4.201 Tests gruen.
+
+## 11.11.2026 — Sprint 11.2: X-Pruefung nutzt den Token-Service
+
+- **Befund aus dem Messlauf:** 19 von 19 Vorgaengen beim Menschen, alle auf X, Klartext `Plattformabfrage fehlgeschlagen: HTTP 401`.
+- **Ursache:** die Verifikation las den statischen Env-Token (`X_PUBLISH_TOKEN`), waehrend der Autopilot den rotierenden DB-Token ueber `resolveXToken` nutzt. Nach der ersten Rotation war der Env-Wert abgelaufen — jede Pruefung musste scheitern.
+- **Fix:** `verifyPublishingOnPlatform` loest den X-Token ueber `resolveXToken` auf (DB bevorzugt) und frischt bei HTTP 401 genau einmal zwangsweise auf, dann ehrlich `unverifiable` mit Grund.
+- **Nachweise:** 3 neue Tests, 4.199 Tests gruen, `tsc` und ESLint sauber.
+
+## 11.11.2026 — Sprint 11.1: Aufloesung greift auch bei Altjobs
+
+- **Befund aus dem Produktionslauf:** 19 Vorgaenge geprueft, 19 beim Menschen. Ursache: Jobs vor Sprint 11 haben keinen gespeicherten Sendetext, die Pruefung verweigerte deshalb den Abgleich — ehrlich, aber nutzlos.
+- **Quell-Entwurf als Textgrundlage:** `resolveVerificationText` nimmt den gespeicherten Sendetext, sonst den freigegebenen Quell-Entwurf (`source_draft_id`). Fehlt beides, bleibt es beim Menschen. Der gefundene Text wird einmalig am Job nachgetragen.
+- **Zweiter Befund, behoben:** die Mindestwartezeit verglich das Alter der Pruefung statt des Versands und hielt damit jeden Vorgang ewig in `wait` (PR #300).
+- **Nachweise:** 4 neue Tests, 4.195 Tests gruen, `tsc` und ESLint sauber.
+
+## 11.11.2026 — Sprint 11: Autonome Abschluesse statt Endlos-Wartezustaende
+
+- **Ungeklaerte Veroeffentlichungen loesen sich selbst auf:** `lib/publishing-auto-resolution-logic.ts` entscheidet aus einer echten, rein lesenden Plattformpruefung — gefunden wird bestaetigt, nicht gefunden wird nach 72 Stunden ohne Neuversand geschlossen, nicht pruefbar bleibt beim Menschen. Ohne Nachweis wird nie geschlossen.
+- **Schreibgeschuetzte Pruefung:** `server/publishing-auto-resolution.ts` liest Bluesky (oeffentlich), X, Threads, Instagram und LinkedIn; TikTok hat keinen Lesepfad und wird ehrlich als solcher gemeldet. Jeder HTTP-Fehler ergibt `unverifiable`, nie `not_found`.
+- **Sendetext wird festgehalten:** der Publishing-Service speichert den tatsaechlich gesendeten Text vor dem Versand, damit ein Abgleich eindeutig statt Raetselraten ist.
+- **Draft-Engine mit Zeitbudget:** 90 s im Cron, 25 s interaktiv; der Lauf liefert `truncated` und `elapsedMs` und benennt offene Arbeit im Bericht statt minutenlang zu laden.
+- **Betrieb:** neuer Cron-Endpunkt `/api/cron/publishing-resolution` und stuendlicher Workflow `publishing-resolution.yml`; Admin-Karte nennt jetzt die fehlenden Bedingungen am grauen Bestaetigungsknopf, die Entwurfskarte zeigt einen ehrlichen Laufbericht.
+- **Nachweise:** 23 neue Tests (`publishing-auto-resolution`, `draft-engine-budget`), `tsc` sauber. Doku: `docs/2026-11-11_SPRINT_11_AUTONOME_AUFLOESUNG.md`.
+
+## 11.11.2026 — Release v4.3.0: Autonomes MCP-Governance-System (Sprints 1-10)
+
+- **Version 4.3.0** (`package.json`, `package-lock.json`, `app.config.ts`) — naechste Minor nach dem letzten Release v4.2.1; buendelt zehn Sprints zur MCP-Governance. Die `package.json` stand seit v4.2.1 faelschlich auf 3.1.1, das ist damit korrigiert.
+- **Registry, Vault, Supervisor:** Multi-Server-Verwaltung mit Health-Score, AES-256-GCM-Zugangsdaten und Circuit Breaker.
+- **Governance und Agenten:** semantische Tool-Suche, Risikoklassen, Policy-Gate, Argument-Sanitizing, Agenten als pruefbare Spezifikation.
+- **Ausfuehrung:** Team-Orchestrierung, Run-Engine mit harten Limits, Execution Bridge mit Audit ohne Argumentwerte, Freigabe-Workflow mit Vier-Augen-Prinzip und Ablauf.
+- **Sicherheit im Standard:** Live-Aufrufe nur mit `MCP_LIVE_EXECUTION=1`; ohne Executor bleibt `refusingExecutor` aktiv, es wird kein Erfolg vorgetaeuscht.
+- **Nachweise:** `tsc` sauber, Build gruen, 493 Dateien / 4.168 Tests gruen, ESLint 0 Fehler. Release-Notizen: `docs/releases/v4.3.0.md`.
+- **Offene Punkte:** kein Ende-zu-Ende-Lauf gegen einen echten Fremd-MCP-Server, kein Cron fuer den Freigabe-Ablauf, keine UI fuer Registry/Laeufe/Freigaben.
+
+## 11.11.2026 — Sprint 1+2: Repository-Audit und Multi-MCP-Server-Registry
+
+- **Audit (Sprint 1):** vollstaendige Capability-Matrix gegen den Code (51 tRPC-Router, 34 Tabellen, 30 Migrationen, 66 Workflows, 476 Testdateien / 3.863 Tests). Ergebnis: fast alle Master-Prompt-Faehigkeiten haben bereits eine Basis; echte Luecken sind Multi-MCP-Verwaltung, zentraler Autopilot-Manager, Agent Factory, Plugin-Manifeste und Discovery-Autopilot. Bericht: `docs/2026-11-11_SPRINT_1_REPOSITORY_AUDIT.md`.
+- **Multi-MCP statt einer ENV-Variable:** neue Tabelle `mcp_servers` (Migration `0029`) mit eigenem Berechtigungsprofil, Kostenprofil, Betriebsschalter, Health-Zustand und Discovery-Cache je Server. Zugangsdaten bleiben ENV-Referenzen (`credential_env_var`), nie Werte.
+- **Sicherheit zuerst:** neue Server erhalten nur `read` + `network`; `write`/`shell`/`filesystem` ausschliesslich mit `allowSensitivePermissions`. Endpunkte muessen HTTPS sein, ohne Zugangsdaten/Query und ohne private Adressen.
+- **Nachweisbarer Health-Zustand:** `mcp.servers.probe` fuehrt `initialize -> tools/list` aus, misst Latenz, speichert Health-Score, Tool-Cache und Fehlergrund (redigiert: Bearer-, `sk-`, `ghp_`-, JWT- und Query-Secrets). Drei Fehlschläge in Folge = nicht erreichbar.
+- **Routing und Aufruf:** `mcp.servers.callTool` routet `server::tool`, prueft Server-Rechte vor dem Netzwerk und nutzt den Sitzungs-Cache je Server-Key. Beide Netzwerkpfade laufen durch die bestehende Tool-Proxy-Queue.
+- **Ehrliche Grenzen:** SSE-Transport ist registrierbar, aber nicht angebunden (klare Meldung statt Simulation); kein UI in diesem Sprint; kein echter Fremd-Server produktiv geprueft.
+- **Belegt durch:** 56 neue Tests (`tests/mcp-server-registry-logic.test.ts`, `tests/mcp-server-service.test.ts`), `tsc --noEmit` sauber, `npm run build` erfolgreich, Gesamtsuite 476 Dateien / 3.863 Tests gruen. Doku: `docs/2026-11-11_SPRINT_2_MCP_MULTI_SERVER.md`.
+
+## 09.11.2026 — Digistore24-IPN: Deploy-Kette repariert, Autopilot gruen
+
+- **Echte Ursache gefunden:** `render-deploy.yml` setzte die Digistore24-Variablen nur im Gate-Schritt, nie im Deploy-Schritt. `buildServiceEnv()` konnte das IPN-Secret deshalb nie an Render geben - der Endpunkt antwortete dauerhaft 503, unabhaengig vom Secret-Store.
+- **Behoben:** App- und Domain-Deploy setzen jetzt `DIGISTORE24_API_KEY`, `DIGISTORE24_IPN_SECRET`, `DIGISTORE24_IPN_PASSPHRASE`, `DIGISTORE24_AFFILIATE_ID`. Deploy `42562297072` gruen, Produktion `252ab00`, `/api/health` 200.
+- **Digistore24-API-Key produktiv aktiv:** der Autopilot-Lauf 04:40 UTC ist **gruen** (Exit 0, 8 Wartepunkte, keine Blockade) statt rot.
+- **Custom Domain registriert:** `api.cybersarah-ki.com` ist in Render angelegt (`unverified`), wartet nur noch auf den DNS-CNAME.
+- **Neuer Workflow** `dns-subdomain.yml` legt den CNAME in der Hetzner-Zone an, sobald ein DNS-Token vorliegt (der vorhandene Token ist ein Cloud-Token).
+- **Offen, mit Betreiber-Zugang verbunden:** IPN-Passphrase als GitHub-Secret `DIGISTORE24_IPN_SECRET` eintragen und DNS-CNAME `api` setzen. Details: `docs/2026-11-09_DIGISTORE24_IPN_AKTIVIERUNG.md`.
+
+## 09.11.2026 — Autopilot: optionale Kanal-Konfiguration blockiert nicht mehr + Wettbewerbsanalyse
+
+- **Ursache der roten Autopilot-Laeufe gefunden:** der 2h-Lauf meldete ``1 echte Blockade(n)`` — ``Revenue: Digistore24-IPN nicht konfiguriert``. Stripe ist live und fehlerfrei; ein fehlender Schluessel fuer einen *optionalen* zweiten Zahlungskanal ist aber kein Defekt.
+- **Neue Trennung:** ``configurationGaps`` (Wartepunkt, Betreiber muss Schluessel setzen) vs. ``blockers`` (echter Defekt). Digistore24-IPN/API-Konfiguration wandert nach ``configurationGaps`` und erscheint im Autopilot als Wartepunkt; echte IPN-Ausfaelle (>=3 Fehler in Folge) bleiben Blockade.
+- **Diagnose im Workflow:** Blockade- und Warte-Texte stehen jetzt im Job-Log, damit ein roter Lauf seine Ursache selbst nennt (vorher nur im Server-Log).
+- **Wettbewerbsanalyse** als Entscheidungsgrundlage: `docs/2026-11-09_SPRINT_4_WETTBEWERBSANALYSE.md` mit belegten Preisen (Buffer, Metricool, SocialBee, Later, Hootsuite, Sprout Social, HubSpot, GoHighLevel, Klaviyo, Mailchimp, OpusClip, Make, Zapier, Stripe Billing, Canva) und klarer Produktentscheidung (kein Canva-/Mailer-/Hootsuite-Klon).
+- **Offene Luecke, ausdruecklich benannt:** fuer deutsche Content-Retainer fehlt eine belegte Preisverteilung; die Paketpreise bleiben Start-Hypothesen, bis 3-5 echte Vergleichsangebote vorliegen.
+- **Belegt durch:** 4 Tests in `tests/revenue-throughput-logic.test.ts`, 8 in `tests/control-center-autopilot.test.ts`, `tsc --noEmit` ohne Fehler.
+
+## 09.11.2026 — Belegte Umsatzkennzahlen im Command Dashboard + Fuenf-Bereiche-Navigation
+
+- **Dashboard zeigt Umsatz:** neue Kacheln fuer Umsatz der letzten 30 Tage, MRR, ARR und aktive Abo-Kunden, ausschliesslich fuer Administratoren (`revenue.kpis`, serverseitig rollengeprueft).
+- **Keine Schaetzung:** MRR nur aus Abos mit bekanntem Preis; Abos ohne Preis werden gezaehlt und als Luecke benannt, `past_due` wird separat ausgewiesen und nicht in den MRR gerechnet. Ohne Buchungen steht „—" statt 0.
+- **Quellen sichtbar:** jede Kennzahl traegt ihre Herkunft (Stripe / eigene Buchungen / keine Quelle) plus Klartext-Grund in der Fusszeile.
+- **Navigation vereinheitlicht:** die Desktop-Sidebar fuehrt jetzt dieselben fuenf Bereiche wie die mobile Tab-Bar (Uebersicht · Wachstum & Content · Umsatz & Kunden · KI-Agent · Konto & System). Alte Routen bleiben erreichbar.
+- **Autopilot-Diagnose:** der Workflow `control-center-autopilot` schreibt Blockade- und Warte-Texte in die Step-Summary, damit ein roter Lauf seine Ursache selbst nennt.
+- **Belegt durch:** 29 neue/erweiterte Tests (`tests/revenue-kpi-logic.test.ts`, `tests/revenue-kpi-service.test.ts`, `tests/dual-sidebar-logic.test.ts`), `tsc --noEmit` ohne Fehler, Server-Build erfolgreich. Audit-Bericht: `docs/2026-11-09_SPRINT_1_REPOSITORY_AUDIT.md`, Sprint-Doku: `docs/2026-11-09_SPRINT_387_COMMAND_DASHBOARD_KENNZAHLEN.md`.
+- **Ehrliche Grenze:** es ist weiterhin kein echter Kundenumsatz verbucht; die Kennzahlen bleiben deshalb produktiv leer, bis eine belegte Zahlung existiert.
+
 ## 06.11.2026 — Erstgespraech-Anfrage auf der Verkaufsseite (Inbound-Kanal)
 
 - **Neuer Inbound-Kanal:** Auf `/ai-influenza` kann ohne Konto ein Erstgespraech angefragt werden (Name, E-Mail, optional Unternehmen, Paketinteresse, Wunschzeitraum, Anliegen). Pflicht sind Name, gueltige E-Mail und ausdrueckliche Einwilligung.

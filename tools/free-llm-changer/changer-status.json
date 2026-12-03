@@ -1,16 +1,16 @@
 {
-  "stand": "2026-11-09T01:06:27",
+  "stand": "2026-12-03T16:16:26",
   "aktiv": "gemini",
   "aktiv_name": "Google Gemini Free Tier (Hauptkey)",
   "endpunkt": "https://generativelanguage.googleapis.com/v1beta/openai/",
-  "modell": "gemma-4-26b-a4b-it",
+  "modell": "gemma-4-31b-it",
   "anbieter": [
     {
       "id": "gemini",
       "status": "VERFUEGBAR",
       "http_status": null,
-      "modell": "gemma-4-26b-a4b-it",
-      "detail": "gemma-4-26b-a4b-it",
+      "modell": "gemma-4-31b-it",
+      "detail": "gemma-4-31b-it",
       "hinweis": null
     },
     {
@@ -31,10 +31,10 @@
     },
     {
       "id": "openrouter",
-      "status": "VERFUEGBAR",
-      "http_status": null,
-      "modell": "xingchen-agi/xing4.0-29b-a4b:free",
-      "detail": "xingchen-agi/xing4.0-29b-a4b:free",
+      "status": "NICHT KONFIGURIERT/ERREICHBAR",
+      "http_status": 400,
+      "modell": "scaledown/toolcall:free",
+      "detail": "400 scaledown/toolcall:free",
       "hinweis": null
     },
     {

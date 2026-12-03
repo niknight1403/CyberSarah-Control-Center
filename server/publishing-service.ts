@@ -23,7 +23,6 @@ import { create, type AxiosInstance } from "axios";
 import {
   autoCardAssetUrl,
   validateAssetUrl,
-  VIDEO_ASSET_EXTENSIONS,
 } from "../lib/asset-card-logic";
 
 import { publishingJobs, type InsertPublishingJobRow, type PublishingJobRow } from "../drizzle/schema";
@@ -53,6 +52,8 @@ import {
 import { resolveXToken } from "./x-token-service";
 import { assertPublishingMediaUrls, reviewPublishingMediaUrl } from "../lib/publishing-asset-url-logic";
 import { invokeLLM } from "./_core/llm";
+import { retryFailedJobsControlled } from "./publishing-retry-service";
+import { resolveTikTokPublishStatus } from "../lib/tiktok-publish-status-logic";
 
 const PUBLISHING_HTTP_TIMEOUT_MS = 15_000;
 const AUTOPILOT_INTERVAL_MS = 60_000;
@@ -141,7 +142,7 @@ export async function enqueueApprovedContentDraft(
   if (!db) throw new Error("Datenbank nicht verfuegbar — freigegebener Content nicht einreihbar.");
   const content = draft.content.trim();
   if (!userOpenId || !Number.isSafeInteger(draft.id) || draft.id < 1 || content.length < 10) throw new Error("Ungueltiger freigegebener Content-Draft.");
-  const platform = draft.platform.toLowerCase().replace("youtube/shorts", "tiktok");
+  const platform = draft.platform.trim().toLowerCase();
   const supported = new Set(["instagram","tiktok","linkedin","x","threads","bluesky"]);
   if (!supported.has(platform)) throw new Error(`Plattform ${platform} wird von der Publishing-Pipeline nicht unterstuetzt.`);
   const [created] = await db.insert(publishingJobs).values({
@@ -417,14 +418,18 @@ async function publishLive(
       collection: "app.bsky.feed.post",
       record: { text: content.slice(0, 300), createdAt: new Date().toISOString() },
     });
-    return { externalId: String(response.data?.uri ?? "bluesky-unknown") };
+    const uri = response.data?.uri;
+    if (typeof uri !== "string" || !uri.startsWith("at://") || !uri.trim()) throw new Error("Bluesky lieferte keinen gültigen Record-URI.");
+    return { externalId: uri.trim() };
   }
   if (platform === "x") {
     // Sprint 370 (X-Auto-Refresh): bei 401 einmal frisch rotieren und neu
     // senden — ein zweiter 401 ist ein ehrlicher Fehler (kein Blind-Retry).
     try {
       const response = await client.post("/tweets", { text: content.slice(0, 280) });
-      return { externalId: String(response.data?.data?.id ?? "x-unknown") };
+      const postId = response.data?.data?.id;
+      if (typeof postId !== "string" || !postId.trim()) throw new Error("X lieferte keine Tweet-ID.");
+      return { externalId: postId.trim() };
     } catch (error) {
       const status = (error as { response?: { status?: number } })?.response?.status;
       if (status !== 401 || !options.onXUnauthorized) throw error;
@@ -432,7 +437,9 @@ async function publishLive(
       if (!freshToken) throw error;
       const retryClient = platformClient("x", freshToken);
       const retry = await retryClient.post("/tweets", { text: content.slice(0, 280) });
-      return { externalId: String(retry.data?.data?.id ?? "x-unknown") };
+      const postId = retry.data?.data?.id;
+      if (typeof postId !== "string" || !postId.trim()) throw new Error("X lieferte nach Token-Refresh keine Tweet-ID.");
+      return { externalId: postId.trim() };
     }
   }
   if (platform === "linkedin") {
@@ -448,14 +455,24 @@ async function publishLive(
       },
       visibility: { "com.linkedin.ugc.MemberNetworkVisibility": "PUBLIC" },
     });
-    return { externalId: String(response.data?.id ?? "linkedin-unknown") };
+    const postId = response.data?.id;
+    if (typeof postId !== "string" || !postId.trim()) throw new Error("LinkedIn lieferte keine Post-ID.");
+    return { externalId: postId.trim() };
   }
   if (platform === "threads") {
     if (!cred.endpointUserId) throw new Error("Threads-User-ID fehlt.");
-    const response = await client.post(`/${cred.endpointUserId}/threads`, null, {
+    const created = await client.post(`/${cred.endpointUserId}/threads`, null, {
       params: { access_token: cred.token, text: content.slice(0, 500), media_type: "TEXT" },
     });
-    return { externalId: String(response.data?.id ?? "threads-unknown") };
+    const creationId = created.data?.id;
+    if (typeof creationId !== "string" || !creationId.trim()) throw new Error("Threads lieferte keine Container-ID.");
+    // Threads requires a separate publish call; container creation is not a post.
+    const published = await client.post(`/${cred.endpointUserId}/threads_publish`, null, {
+      params: { access_token: cred.token, creation_id: creationId },
+    });
+    const postId = published.data?.id;
+    if (typeof postId !== "string" || !postId.trim()) throw new Error("Threads-Publish lieferte keine Beitrags-ID.");
+    return { externalId: postId.trim() };
   }
   if (platform === "instagram") {
     if (!cred.endpointUserId) throw new Error("Instagram-User-ID fehlt (INSTAGRAM_PUBLISH_USER_ID).");
@@ -472,8 +489,20 @@ async function publishLive(
       },
     });
     const publishId = response.data?.data?.publish_id;
-    if (!publishId) throw new Error("TikTok-Publish konnte nicht initialisiert werden — keine publish_id.");
-    return { externalId: String(publishId) };
+    if (!publishId || typeof publishId !== "string") throw new Error("TikTok-Publish konnte nicht initialisiert werden — keine publish_id.");
+    // TikTok returns publish_id at initialization, before asynchronous processing.
+    // Only PUBLISH_COMPLETE is a successful receipt; pending/timeout remains
+    // quarantined by the outer dispatch boundary and is never replayed blindly.
+    const maxPolls = Math.min(10, Math.max(1, Number(process.env.TIKTOK_STATUS_MAX_POLLS ?? 5)));
+    const pollDelayMs = Math.min(10_000, Math.max(500, Number(process.env.TIKTOK_STATUS_POLL_DELAY_MS ?? 2_000)));
+    for (let attempt = 1; attempt <= maxPolls; attempt += 1) {
+      const statusResponse = await client.post("/post/publish/status/fetch/", { publish_id: publishId });
+      const status = resolveTikTokPublishStatus(statusResponse.data, publishId);
+      if (status.state === "complete") return { externalId: status.externalId };
+      if (status.state === "failed") throw new Error(`TikTok-Veröffentlichung fehlgeschlagen: ${status.reason}`);
+      if (attempt < maxPolls) await new Promise((resolve) => setTimeout(resolve, pollDelayMs));
+    }
+    throw new Error("TikTok-Veröffentlichung läuft noch; Status bleibt unbestätigt und wird nicht als live markiert.");
   }
   throw new Error(`Kein Live-Adapter fuer "${platform}" — Veröffentlichung blockiert.`);
 }
@@ -565,12 +594,14 @@ async function publishInstagramLive(
     const publish = await client.post(`/${cred.endpointUserId}/media_publish`, null, {
       params: { access_token: cred.token, creation_id: carouselId },
     });
-    return { externalId: String(publish.data?.id ?? `ig-${carouselId}`) };
+    const postId = publish.data?.id;
+    if (typeof postId !== "string" || !postId.trim()) throw new Error("Instagram-Carousel lieferte keine Beitrags-ID.");
+    return { externalId: postId.trim() };
   }
 
   if (assets.length === 1) {
     const url = assets[0];
-    const isVideo = VIDEO_ASSET_EXTENSIONS.some((ext) => url.toLowerCase().split("?")[0].endsWith(ext));
+    const isVideo = validateAssetUrl(url, "video").valid;
     if (isVideo) {
       const check = validateAssetUrl(url, "video");
       if (!check.valid) throw new Error(`Reels-Asset ungueltig: ${check.reason}`);
@@ -583,7 +614,9 @@ async function publishInstagramLive(
       const publish = await client.post(`/${cred.endpointUserId}/media_publish`, null, {
         params: { access_token: cred.token, creation_id: containerId },
       });
-      return { externalId: String(publish.data?.id ?? `ig-${containerId}`) };
+      const postId = publish.data?.id;
+      if (typeof postId !== "string" || !postId.trim()) throw new Error("Instagram-Reel lieferte keine Beitrags-ID.");
+      return { externalId: postId.trim() };
     }
     const check = validateAssetUrl(url, "image");
     if (!check.valid) throw new Error(`Bild-Asset ungueltig: ${check.reason}`);
@@ -592,7 +625,9 @@ async function publishInstagramLive(
     const publish = await client.post(`/${cred.endpointUserId}/media_publish`, null, {
       params: { access_token: cred.token, creation_id: containerId },
     });
-    return { externalId: String(publish.data?.id ?? `ig-${containerId}`) };
+    const postId = publish.data?.id;
+    if (typeof postId !== "string" || !postId.trim()) throw new Error("Instagram-Bild lieferte keine Beitrags-ID.");
+    return { externalId: postId.trim() };
   }
 
   throw new Error("Instagram braucht mindestens eine Asset-URL — Job ohne Asset nicht live.");
@@ -673,6 +708,18 @@ export async function processDueJobsForUser(userOpenId: string, now = new Date()
       });
       const content = await generateJobContent(job);
       if (resolution.mode !== "live") throw new Error(resolution.reason);
+
+      // Sprint 11: den tatsaechlich gesendeten Text am Job festhalten, BEVOR
+      // der Versand beginnt. Nur so kann eine spaetere, rein lesende
+      // Plattformpruefung den Beitrag eindeutig zuordnen (kein Raten).
+      if (!job.contentOverride?.trim()) {
+        await db.update(publishingJobs).set({ contentOverride: content.slice(0, 4000) })
+          .where(and(
+            eq(publishingJobs.id, job.id),
+            eq(publishingJobs.userOpenId, userOpenId),
+            eq(publishingJobs.status, "in_bearbeitung"),
+          ));
+      }
 
       // Arm on the database BEFORE provider side effects. If the provider
       // accepted a post but the acknowledgement is lost, never replay.
@@ -779,6 +826,20 @@ async function autopilotTick(): Promise<void> {
   autopilotBusy = true;
   try {
     if (!isAutopilotEnabled(process.env.PUBLISHING_AUTOPILOT)) return;
+    // Requeue only pre-dispatch failures with a classified transient cause.
+    // The retry service enforces attempt caps, delays, and provider-token checks;
+    // ambiguous/provider-reached jobs remain quarantined and are never replayed.
+    const retry = await retryFailedJobsControlled({ limit: 25 });
+    if (!retry.ok) {
+      console.warn("[Publishing-Autopilot] Kontrollierter Retry nicht verfügbar:", retry.detail ?? "unbekannt");
+    } else if (retry.requeued || retry.skipped.length) {
+      console.info("[Publishing-Autopilot] Kontrollierter Retry:", JSON.stringify({
+        considered: retry.considered,
+        requeued: retry.requeued,
+        skipped: retry.skipped.length,
+        tokenRefresh: retry.tokenRefresh?.ok ?? null,
+      }));
+    }
     const stale = await recoverStalePublishingClaims();
     if (stale.requeued || stale.failed || stale.uncertain) {
       console.warn(`[Publishing-Autopilot] Verwaiste Claims: ${stale.requeued} sicher neu geplant, ${stale.failed} erschöpft, ${stale.uncertain} unklar (keine automatische Wiederholung).`);

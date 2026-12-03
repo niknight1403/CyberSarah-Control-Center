@@ -1,30 +1,30 @@
-# 📡 Tech-Scan 2026-11-08
+# 📡 Tech-Scan 2026-12-03
 
 9 relevante Funde (Mindest-Relevanz 3, max. 4 je Bereich):
 
-- **[GitHub] [msobkyy/react-native-shader-orbs](https://github.com/msobkyy/react-native-shader-orbs)** (4★) — Relevanz 13, Bereich: Mobile-Stack/Agenten-Kern/DevOps
-  WebGPU shader orbs for React Native and Expo, with an MCP server and agent skills Topics: ai, animation, expo, gpu, mcp, orb, react-native, react-native-webgpu, shadcn, shadcn-ui, shaders, typescript, voice-ui, webgpu, w
+- **[GitHub] [BuffApe/BuffApe](https://github.com/BuffApe/BuffApe)** (4★) — Relevanz 14, Bereich: Mobile-Stack/Agenten-Kern/DevOps/Backend
+  The open-source app builder for Claude Code, Codex and OpenCode: one TypeScript codebase for web, iOS and Android, with sign-in, payments and an admin console built in, and deploys to your own server. Topics: ai-agents, 
 
-- **[GitHub] [2ve2/hilal](https://github.com/2ve2/hilal)** (4★) — Relevanz 10, Bereich: Mobile-Stack/DevOps
-  🌙 Hijri (Umm al-Qura) & Gregorian date picker for React Native. iOS, Android, Expo Go, zero dependencies. Topics: android, arabic, calendar, date-picker, datepicker, expo, gregorian, hijri, hijri-calendar, ios, islamic-
+- **[GitHub] [DojoCodingLabs/hermit](https://github.com/DojoCodingLabs/hermit)** (21★) — Relevanz 14, Bereich: Mobile-Stack/Agenten-Kern/DevOps
+  Hermit: the open-source AI agent that lives on your phone. Does everything. Tells no one. Topics: ai-agent, android, expo, llama-cpp, local-llm, on-device-ai, open-source, privacy, react-native, typescript
 
-- **[GitHub] [KKKKhazix/agent-autoloop](https://github.com/KKKKhazix/agent-autoloop)** (4,044★) — Relevanz 9, Bereich: Agenten-Kern/DevOps
-  让你的命令行 Agent 在后台自己接活、自己跟进到底；平时不烦你，遇到拿不准的事才发卡片找你拍板。 Topics: ai-agents, automation, claude-code, cli, codex, event-driven, mcp, nodejs, self-hosted, typescript, workflow
+- **[GitHub] [lei-ctyh/MacroHardTodo](https://github.com/lei-ctyh/MacroHardTodo)** (14★) — Relevanz 11, Bereich: Mobile-Stack/Agenten-Kern
+  An open-source, local-first alternative to Microsoft To Do — one-click migration, desktop & mobile WebDAV sync, and AI agent (MCP/CLI) integration. Topics: ai-agent, appimage, cross-platform, expo, local-first, mcp, micr
 
-- **[GitHub] [w0ldan/exoproc](https://github.com/w0ldan/exoproc)** (96★) — Relevanz 9, Bereich: Agenten-Kern/DevOps
-  TypeScript toolkit for Windows x64 native systems programming, memory manipulation, and process instrumentation. Topics: agent-skills, ai-agents, binary-analysis, claude-code, cli, codex, decompiler, developer-tools, dyn
+- **[GitHub] [harpreetkbadhan/release-lint](https://github.com/harpreetkbadhan/release-lint)** (4★) — Relevanz 10, Bereich: Mobile-Stack/Agenten-Kern
+  Catch release mistakes in your built iOS / Android app (.ipa, .aab, .apk, Xcode archive) before it ships: leaked keys, staging / localhost URLs, staging deep links, the wrong EAS Update channel, plain HTTP, debug builds,
 
-- **[GitHub] [cplj/axiocairn-mcp](https://github.com/cplj/axiocairn-mcp)** (101★) — Relevanz 8, Bereich: Mobile-Stack/Agenten-Kern
-  Portfolio risk MCP: exposure values with data dates, method notes and coverage gaps. Topics: ai-agents, concentration, mcp, model-context-protocol, options-calculator, portfolio-analysis, portfolio-risk, quantitative-fin
+- **[GitHub] [EL4CTEO/fast-anything](https://github.com/EL4CTEO/fast-anything)** (5,588★) — Relevanz 9, Bereich: Agenten-Kern/DevOps
+  Don't rewrite it in Rust. Rewrite the 5% that's slow: profile your app, port the hot functions with your coding agent, prove they behave the same. Python, JS/TS, Ruby, Java, Kotlin, Go, PHP, C/C++, C#, R. Topics: agent-s
 
-- **[GitHub] [HerdBuilderEstimate/roblox-studio-mcp](https://github.com/HerdBuilderEstimate/roblox-studio-mcp)** (428★) — Relevanz 8, Bereich: Agenten-Kern/DevOps
-  Model Context Protocol server for Roblox Studio. Connect AI assistants (Claude, Cursor) to read object trees, edit scripts, and run playtests safely. Open-source and lightweight Topics: ai-tools, automation, claude, curs
+- **[GitHub] [Adjureee/mcp-bench](https://github.com/Adjureee/mcp-bench)** (55★) — Relevanz 8, Bereich: Agenten-Kern/DevOps
+  Deterministic conformance, security, tool-poisoning, and token-bloat benchmark runner for Model Context Protocol (MCP) servers Topics: benchmark, cli, mcp, model-context-protocol, security, tool-poisoning, typescript
 
-- **[GitHub] [HerdBuilderEstimate/roblox-studio-mcp](https://github.com/HerdBuilderEstimate/roblox-studio-mcp)** (428★) — Relevanz 8, Bereich: Agenten-Kern/DevOps
-  Model Context Protocol server for Roblox Studio. Connect AI assistants (Claude, Cursor) to read object trees, edit scripts, and run playtests safely. Open-source and lightweight Topics: ai-tools, automation, claude, curs
+- **[GitHub] [andrewngcanton-gif/MCP-SuperAssistant-G](https://github.com/andrewngcanton-gif/MCP-SuperAssistant-G)** (173★) — Relevanz 7, Bereich: Agenten-Kern/Backend
+  Turn Gemini Web & Google AI Studio into a local coding agent via MCP — read/edit local projects, run commands, and loop tool calls automatically. Enhanced MCP SuperAssistant fork with WebCodex & RTK support. Topics: ai-a
 
-- **[GitHub] [ooolzhas/annotatekit](https://github.com/ooolzhas/annotatekit)** (27★) — Relevanz 8, Bereich: Mobile-Stack/Agenten-Kern
-  Visual feedback for iOS apps for coding agents (SwiftUI, UIKit, React Native, Expo) Topics: ai, design, expo, ios, react-native, swift, swiftui, tools, ui, uikit
+- **[GitHub] [meka-im/google-trends-for-agent](https://github.com/meka-im/google-trends-for-agent)** (158★) — Relevanz 7, Bereich: Agenten-Kern/DevOps
+  Open-source (MIT) pytrends alternative for AI agents, CLI & MCP — calibrated daily search volume via 59 Google Ads anchors Topics: ai-agents, apify, cli, deepseek-harness, deepseek-harness-plugin, dsh-plugin, google-tren
 
 - **[npm] [drizzle-orm 0.45.4](https://www.npmjs.com/package/drizzle-orm)** (v0.45.4) — Relevanz 6, Bereich: Backend
   Aktuellste npm-Version. Lokal installiert: ^0.45.2. Drizzle ORM package for SQL databases

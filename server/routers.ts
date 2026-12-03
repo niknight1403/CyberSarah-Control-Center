@@ -9,6 +9,7 @@ import { featuresRouter } from "./features-router";
 import { appStatusRouter } from "./app-status-router";
 import { villaforgeRouter } from "./villaforge-router";
 import { adminRouter } from "./admin-router";
+import { adminUsersRouter } from "./admin-users-router";
 import { dataHubRouter } from "./data-hub";
 import { memoryRouter } from "./memory-router";
 import { meteringRouter } from "./metering-router";
@@ -24,6 +25,7 @@ import { keylessSearchRouter } from "./keyless-search";
 import { secretsRouter } from "./secrets-router";
 import { wixRouter } from "./wix-router";
 import { integrationsRouter } from "./integrations-router";
+import { capabilityCatalogRouter } from "./capability-catalog-router";
 import { integrationHealthRouter } from "./integration-health-router";
 import { hubDraftsRouter } from "./hub-drafts-router";
 import { revenueDiscoveryRouter } from "./revenue-discovery-router";
@@ -41,6 +43,7 @@ import { revenueRouter } from "./revenue-router";
 import { draftEngineRouter } from "./draft-engine-router";
 import { campaignBridgeRouter } from "./campaign-bridge-router";
 import { digistore24Router } from "./digistore24";
+import { apiKeysRouter } from "./api-keys-router";
 import { trendRevenueRouter } from "./trend-revenue-bridge";
 import { pillarsRouter } from "./pillars-router";
 import { haraRouter, saasRouter, crossSellRouter, expansionRouter, subscriptionManagementRouter, revenueTradingRouter } from "./revenue-command-router";
@@ -59,6 +62,7 @@ export const appRouter = router({
   agents: agentsRouter,
   revenue: revenueRouter,
   integrations: integrationsRouter,
+  capabilityCatalog: capabilityCatalogRouter,
   integrationHealth: integrationHealthRouter,
   hubDrafts: hubDraftsRouter,
   revenueDiscovery: revenueDiscoveryRouter,
@@ -74,6 +78,7 @@ export const appRouter = router({
   appStatus: appStatusRouter,
   villaforge: villaforgeRouter,
   admin: adminRouter,
+  adminUsers: adminUsersRouter,
   dataHub: dataHubRouter,
   memory: memoryRouter,
   metering: meteringRouter,
@@ -97,6 +102,7 @@ export const appRouter = router({
   draftEngine: draftEngineRouter,
   campaignBridge: campaignBridgeRouter,
   digistore24: digistore24Router,
+  apiKeys: apiKeysRouter,
   trendRevenue: trendRevenueRouter,
   pillars: pillarsRouter,
   hara: haraRouter,

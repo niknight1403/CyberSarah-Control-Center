@@ -8,7 +8,7 @@ import { TRPCError } from "@trpc/server";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { getDb } from "./db";
 import { publishingJobs } from "../drizzle/schema";
-import { groupPublishingFailures } from "../lib/publishing-failure-reasons-logic";
+import { groupPublishingFailures, summarizeUncertainBlockers } from "../lib/publishing-failure-reasons-logic";
 import {publishingOpsOverviewDb} from "./publishing-ops";
 import {getPublishingModeOverview} from "./publishing-service";
 import {isAutopilotEnabled} from "../lib/publishing-queue-logic";
@@ -19,8 +19,8 @@ import {
   setPublishingJobAsset,
   enqueueCampaignForUser,
   listPublishingJobsForUser,
-  retryFailedPublishingJobs,
 } from "./publishing-service";
+import { retryFailedJobsControlled } from "./publishing-retry-service";
 
 export const publishingRouter = router({
   /** Read-only monitoring; no secrets and no cross-account totals. */
@@ -44,6 +44,8 @@ export const publishingRouter = router({
       autopilotConfigured:isAutopilotEnabled(process.env.PUBLISHING_AUTOPILOT),
       modes:getPublishingModeOverview(),
       failureReasons: groupPublishingFailures(recentFailed),
+      // Sprint 11.4 — "unklar" trennt jetzt Entscheidung von kaputtem Zugang.
+      uncertainBlockers: summarizeUncertainBlockers(recentFailed),
     };
   }),
 
@@ -138,6 +140,7 @@ export const publishingRouter = router({
           status: job.status,
           requiresManualReview: job.status === "versand_ungeklaert",
           mode: job.mode,
+          visibility: job.mode === "live_private" ? "private" : job.mode === "live" ? "public" : null,
           scheduledFor: job.scheduledFor.toISOString(),
           publishedAt: job.publishedAt?.toISOString() ?? null,
           lastError: job.lastError,
@@ -159,7 +162,15 @@ export const publishingRouter = router({
     .input(z.object({ jobId: z.number().int().positive() }))
     .mutation(async ({ ctx, input }) => ({ cancelled: await cancelPublishingJob(ctx.user.openId, input.jobId) })),
 
-  retryFailed: protectedProcedure.mutation(async ({ ctx }) => ({
-    requeued: await retryFailedPublishingJobs(ctx.user.openId),
-  })),
+  retryFailed: protectedProcedure.mutation(async ({ ctx }) => {
+    const result = await retryFailedJobsControlled({ userOpenId: ctx.user.openId });
+    if (!result.ok) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: result.detail ?? "Retry-Prüfung fehlgeschlagen." });
+    return {
+      requeued: result.requeued,
+      considered: result.considered,
+      skipped: result.skipped,
+      tokenRefresh: result.tokenRefresh,
+      detail: result.detail,
+    };
+  }),
 });
