@@ -288,6 +288,13 @@
       "when": 1795552000000,
       "tag": "0040_role_change_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796299200000,
+      "tag": "0041_gxp_audit_ledger",
+      "breakpoints": true
     }
   ]
 }

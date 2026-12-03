@@ -27,6 +27,14 @@ on:
       - "tests/publishing-queue-logic.test.ts"
       - "tests/content-dedupe-logic.test.ts"
       - "tests/tiktok-publish-status-logic.test.ts"
+      - "server/cx-workforce*.ts"
+      - "server/gxp-*.ts"
+      - "lib/gxp-*.ts"
+      - "lib/cx-workforce-logic.ts"
+      - "drizzle/0041_gxp_audit_ledger.sql"
+      - "tests/gxp-*.test.ts"
+      - "tests/cx-workforce*.test.ts"
+      - "scripts/test-gxp-audit-migration.ts"
       - ".github/workflows/content-pipeline-gate.yml"
   push:
     branches: [main]
@@ -55,6 +63,14 @@ on:
       - "tests/content-pipeline*.test.ts"
       - "tests/content-dedupe-logic.test.ts"
       - "tests/tiktok-publish-status-logic.test.ts"
+      - "server/cx-workforce*.ts"
+      - "server/gxp-*.ts"
+      - "lib/gxp-*.ts"
+      - "lib/cx-workforce-logic.ts"
+      - "drizzle/0041_gxp_audit_ledger.sql"
+      - "tests/gxp-*.test.ts"
+      - "tests/cx-workforce*.test.ts"
+      - "scripts/test-gxp-audit-migration.ts"
       - ".github/workflows/content-pipeline-gate.yml"
 permissions:
   contents: read
@@ -62,13 +78,31 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: gxp_audit_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d gxp_audit_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      GXP_AUDIT_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/gxp_audit_ci
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run check
       - run: npx vitest run tests/content-pipeline-contract.test.ts tests/content-dedupe-logic.test.ts tests/draft-engine-logic.test.ts tests/image-generation-logic.test.ts tests/asset-card-logic.test.ts tests/media-pipeline-logic.test.ts tests/channel-autopilot-logic.test.ts tests/tiktok-publish-status-logic.test.ts tests/publishing-queue-logic.test.ts
+      - run: npx vitest run tests/gxp-*.test.ts tests/cx-workforce*.test.ts
+      - run: npx tsx scripts/test-gxp-audit-migration.ts
       - run: npm run build

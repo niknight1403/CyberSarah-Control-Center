@@ -15,7 +15,7 @@ describe("approved content production contract", () => {
     const publishing = readFileSync("server/publishing-service.ts", "utf8");
     expect(publishing).toContain("job.contentOverride?.trim()");
     expect(publishing).toContain("approved-draft:");
-    expect(readFileSync("server/draft-engine-router.ts", "utf8")).toContain("enqueueApprovedContentDraft");
+    expect(readFileSync("server/draft-engine.ts", "utf8")).toContain("enqueueApprovedContentDraftDb(tx, decidedBy, contentDraft)");
     const decision = readFileSync("server/draft-engine.ts", "utf8");
     expect(decision).toContain("Dieser Content-Entwurf ist unvollständig oder nutzt eine nicht unterstützte Plattform");
     expect(decision.indexOf("Dieser Content-Entwurf ist unvollständig")).toBeLessThan(decision.indexOf(".update(draftQueue)"));
