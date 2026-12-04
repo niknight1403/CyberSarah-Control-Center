@@ -7,6 +7,65 @@ import { z } from "zod";
 import { invokeLLM, getManagedPoolSnapshotForMetering } from "../server/_core/llm";
 import { managedLlmEnvFromProcess, resolveManagedLlmEndpoints, isFreeManagedSource } from "../lib/managed-llm-fallback-logic";
 import { getProviderMeteringOverview } from "../server/provider-metering";
+import { developmentChatRouter } from "../server/development-chat";
+import { meteringRouter } from "../server/metering-router";
+import { router } from "../server/_core/trpc";
+import type { TrpcContext } from "../server/_core/context";
+import { createExpressMiddleware } from "@trpc/server/adapters/express";
+import express from "express";
+import { createTRPCClient, httpLink } from "@trpc/client";
+import superjson from "superjson";
+import type { AddressInfo } from "node:net";
+
+// Loopback-only test harness, exercising real tRPC middleware and procedures.
+// The test identity exists only in this isolated CI process; this does not
+// assert production login or authentication, and does not mock provider fetch.
+async function verifyTrpc() {
+  const app = express();
+  const api = router({ developmentChat: developmentChatRouter, metering: meteringRouter });
+  app.use("/trpc", createExpressMiddleware({
+    router: api,
+    createContext: ({ req, res }) => {
+      const role = req.headers["x-acceptance-role"];
+      const user = role === "admin" || role === "user" ? {
+        id: 1, openId: "ci-acceptance", role, loginMethod: "ci",
+      } as TrpcContext["user"] : null;
+      return { req, res, user };
+    },
+  }));
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("listening", resolve);
+      server.once("error", reject);
+    });
+    const url = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/trpc";
+    const client = (role?: "user" | "admin") => createTRPCClient<typeof api>({
+      links: [httpLink({ url, transformer: superjson, headers: role ? { "x-acceptance-role": role } : {} })],
+    });
+    const denied = async (call: () => Promise<unknown>, code: string) => {
+      try { await call(); } catch (error) {
+        if ((error as { data?: { code?: string } }).data?.code === code) return;
+        throw new Error("unexpected tRPC rejection");
+      }
+      throw new Error("tRPC access or validation unexpectedly allowed");
+    };
+    await denied(() => client().developmentChat.testConnection.mutate({ provider: "managed" }), "UNAUTHORIZED");
+    await denied(() => client("user").metering.overview.query(), "FORBIDDEN");
+    await denied(() => client("admin").developmentChat.testConnection.mutate({ provider: "managed", model: "" }), "BAD_REQUEST");
+    console.log("LIVE_TRPC_ACCESS_AND_INPUT: PASS");
+    const result = await client("admin").developmentChat.testConnection.mutate({ provider: "managed" });
+    if (!result.ok || !result.model || !Number.isFinite(result.latencyMs)) throw new Error("tRPC inference failed");
+    console.log("LIVE_TRPC_INFERENCE: PASS");
+    const overview = await client("admin").metering.overview.query();
+    if (!overview.providers.length || !overview.providers.every(p => p.label === "[REDACTED]") ||
+        overview.providers.reduce((sum, p) => sum + p.callsWindow, 0) < 3) throw new Error("tRPC metering mismatch");
+    console.log("LIVE_TRPC_TELEMETRY: PASS");
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+}
 
 async function main() {
   if (typeof process.getuid !== "function" || process.getuid() === 0) throw new Error("unprivileged runner required");
@@ -44,6 +103,7 @@ async function main() {
   // Exercise the same live metering adapter used by the admin tRPC endpoint.
   getProviderMeteringOverview(pool);
   console.log("LIVE_POOL_AND_METERING: PASS");
+  await verifyTrpc();
   console.log("LIVE_LLM_ACCEPTANCE: PASS");
 }
 
