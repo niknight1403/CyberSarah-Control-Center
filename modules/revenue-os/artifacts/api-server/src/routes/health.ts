@@ -45,8 +45,8 @@ async function pruefePostgres(): Promise<KomponentenStatus> {
     const ergebnis = await mitTimeout(db.execute(sql`SELECT 1`), CHECK_TIMEOUT_MS);
     const zeilen = Array.isArray(ergebnis) ? ergebnis.length : (ergebnis as any)?.rowCount ?? 1;
     return { status: "ONLINE", details: { verbindung: "ok", zeilen: zeilen } };
-  } catch (err) {
-    return { status: "OFFLINE", details: { fehler: err instanceof Error ? err.message : "Unbekannter Fehler" } };
+  } catch {
+    return { status: "OFFLINE", details: { fehler: "Verbindungs- oder Abfragefehler" } };
   }
 }
 
@@ -69,8 +69,8 @@ async function pruefeOpenAI(): Promise<KomponentenStatus> {
   try {
     await mitTimeout(openai.models.list(), CHECK_TIMEOUT_MS);
     return { status: "ONLINE", details: { verbindung: "ok", apiKeys: "konfiguriert" } };
-  } catch (err) {
-    return { status: "OFFLINE", details: { fehler: err instanceof Error ? err.message : "Unbekannter Fehler" } };
+  } catch {
+    return { status: "OFFLINE", details: { fehler: "Provider-Verbindungsfehler" } };
   }
 }
 
@@ -86,6 +86,7 @@ router.get("/health", async (_req, res) => {
 
   const provider = holeProviderSnapshot();
   const kostenloseLlm = provider.filter((p) => p.kostenlos && p.konfiguriert);
+  const verifizierteLlm = kostenloseLlm.filter((p) => p.verfuegbar && p.letztePruefung !== null && Date.now() - Date.parse(p.letztePruefung) < 15 * 60_000);
   const connectors = holeConnectorSnapshot();
   const aktiveConnectors = connectors.filter((c) => c.aktiv);
 
@@ -95,9 +96,10 @@ router.get("/health", async (_req, res) => {
     { name: "OpenAI", ...openaiStatus },
     {
       name: "LLM-Router (kostenlos)",
-      status: kostenloseLlm.length > 0 ? "ONLINE" : "OFFLINE",
+      status: verifizierteLlm.length > 0 ? "ONLINE" : kostenloseLlm.length > 0 ? "DEGRADED" : "OFFLINE",
       details: {
         kostenloseProvider: kostenloseLlm.map((p) => `${p.id} (${p.modell})`),
+        liveVerifiziert: verifizierteLlm.map((p) => p.id),
         providerInsgesamt: provider.length,
         routing: "autonomer Failover, kostenlos vor kostenpflichtig",
       },
