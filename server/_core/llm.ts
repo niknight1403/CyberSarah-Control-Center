@@ -1,4 +1,5 @@
 import { ENV } from "./env";
+import { extractJsonObject } from "../../lib/json-extract-logic";
 
 import {
   isFreeManagedSource,
@@ -21,7 +22,7 @@ import {
   type KeyPoolEntry,
 } from "../../lib/key-rotation-logic";
 import { evaluateAndNotifyQuotaWarnings, recordProviderCall, recordProviderFailover } from "../provider-metering";
-import { diagnoseLlmPoolFailure, type LlmEndpointAttempt } from "../../lib/llm-failure-diagnostics";
+import { diagnoseLlmPoolFailure, isAuthLikeAttempt, type LlmEndpointAttempt } from "../../lib/llm-failure-diagnostics";
 import { sendOpsDiscordAlert } from "../ops-alerts";
 import { notifyTelegram } from "./telegram";
 import { providerCircuitAllows, recordProviderCircuitFailure, recordProviderCircuitSuccess, resetProviderCircuits } from "../../lib/provider-circuit-breaker-logic";
@@ -362,16 +363,6 @@ async function listLocalLlmModelIds(baseUrl: string, apiKey?: string): Promise<s
   }
 }
 
-/** Ersten erreichbaren lokalen Endpoint liefern (oder null). */
-async function resolveLocalManagedEndpoint(): Promise<ManagedLlmEndpoint | null> {
-  for (const candidate of localLlmCandidates()) {
-    if (await probeLocalLlmEndpoint(candidate.baseUrl, candidate.apiKey)) {
-      return { url: `${candidate.baseUrl}/chat/completions`, apiKey: candidate.apiKey, source: candidate.source };
-    }
-  }
-  return null;
-}
-
 /**
  * Sprint 85 — Autonome API-Key-Rotation (Live-Integration der Bibliothek
  * lib/key-rotation-logic.ts): Der Managed-Aufruf verwaltet einen Pool aller
@@ -384,7 +375,14 @@ async function resolveLocalManagedEndpoint(): Promise<ManagedLlmEndpoint | null>
 const managedEndpoints = new Map<string, ManagedLlmEndpoint>();
 const managedPool = new Map<string, KeyPoolEntry>();
 
-const maskKeyLabel = (apiKey: string): string => `…${apiKey.slice(-4)}`;
+const maskKeyLabel = (): string => "[REDACTED]";
+
+// Upstream errors can echo credentials, URLs or request payloads. Keep only a
+// locally generated classification and the numeric status in outward errors.
+function safeHttpAttempt(source: string, status: number, raw: string): LlmEndpointAttempt {
+  const authLike = isAuthLikeAttempt({ source, httpStatus: status, message: raw });
+  return { source, httpStatus: status, message: authLike ? "invalid_api_key or quota" : `HTTP ${status}` };
+}
 
 /** Sprint 115: naechste Quelle in der Kette (fuer Failover-Protokollierung). */
 const nextSource = (ordered: { source: string }[], current: string): string | undefined => {
@@ -395,24 +393,34 @@ const nextSource = (ordered: { source: string }[], current: string): string | un
 /** Kandidaten-Kette aufloesen und Pool-Zustaende synchronisieren/auffrischen. */
 const resolveManagedCandidates = (): ManagedLlmEndpoint[] => {
   const endpoints = resolveManagedLlmEndpoints(managedLlmEnv());
-  if (endpoints.length === 0) {
-    throw new Error(MANAGED_LLM_NO_KEY_MESSAGE);
-  }
   const nowMs = Date.now();
-  for (const endpoint of endpoints) {
-    if (!managedEndpoints.has(endpoint.source)) {
-      managedEndpoints.set(endpoint.source, endpoint);
+  const configuredSources = new Set(endpoints.map((endpoint) => endpoint.source));
+  for (const source of managedEndpoints.keys()) {
+    if (!configuredSources.has(source as ManagedLlmEndpoint["source"])) {
+      managedEndpoints.delete(source);
+      managedPool.delete(source);
+      resetProviderCircuits(source);
     }
+  }
+  for (const endpoint of endpoints) {
+    const previous = managedEndpoints.get(endpoint.source);
+    const changed = previous !== undefined && (previous.apiKey !== endpoint.apiKey || previous.url !== endpoint.url);
+    if (changed) {
+      managedPool.delete(endpoint.source);
+      resetProviderCircuits(endpoint.source);
+    }
+    managedEndpoints.set(endpoint.source, endpoint);
     const existing = managedPool.get(endpoint.source);
     const entry = existing
       ? recordKeyObservation(existing, { nowMs })
       : createKeyPoolEntry({
           id: endpoint.source,
           provider: "managed",
-          label: maskKeyLabel(endpoint.apiKey),
+          label: maskKeyLabel(),
         });
     managedPool.set(endpoint.source, refreshKeyPool([entry], nowMs)[0]);
   }
+  if (endpoints.length === 0) throw new Error(MANAGED_LLM_NO_KEY_MESSAGE);
   return endpoints;
 };
 
@@ -504,6 +512,29 @@ const normalizeResponseFormat = ({
   };
 };
 
+// Only normalize responses when the caller explicitly expects structured JSON.
+// Keep actual tool calls and plain-text responses untouched. Invalid content
+// must fail this route instead of being reported as a successful response.
+function normalizeStructuredResult(result: InvokeResult, format: ResponseFormat | undefined): InvokeResult {
+  if (!format || format.type === "text") return result;
+  if (!Array.isArray(result.choices) || result.choices.length === 0) {
+    throw new Error("Missing structured response choices");
+  }
+  return {
+    ...result,
+    choices: result.choices.map((choice) => {
+      if (choice.message.tool_calls?.length) return choice;
+      const content = choice.message.content;
+      const raw = typeof content === "string" ? content : Array.isArray(content)
+        ? content.filter((part): part is TextContent => part.type === "text").map((part) => part.text).join("\n")
+        : "";
+      const parsed = extractJsonObject(raw);
+      if (!parsed) throw new Error("Invalid structured JSON response");
+      return { ...choice, message: { ...choice.message, content: JSON.stringify(parsed) } };
+    }),
+  };
+}
+
 const RETRY_MAX_RETRIES = 4;
 const RETRY_BASE_DELAY_MS = 500;
 const RETRY_MAX_DELAY_MS = 30_000;
@@ -594,14 +625,9 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
   let candidates: ManagedLlmEndpoint[];
   try {
     candidates = resolveManagedCandidates();
-  } catch (error) {
-    // Dark-Cyber Zero-Config: ohne Cloud-Keys auf lokale LLMs ausweichen.
-    const localEndpoint = await resolveLocalManagedEndpoint();
-    if (localEndpoint) {
-      candidates = [localEndpoint];
-    } else {
-      throw error;
-    }
+  } catch {
+    // Use the same discovery/failover loop for local-only configurations.
+    candidates = [];
   }
 
   const {
@@ -721,8 +747,8 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
       const latencyMs = Date.now() - startedAt;
       if (!response.ok) {
         const errorText = await response.text();
-        lastError = new Error(`LLM invoke failed: ${response.status} ${response.statusText} – ${errorText}`);
-        attempts.push({ source: endpoint.source, httpStatus: response.status, message: errorText });
+        lastError = new Error(`LLM invoke failed: ${response.status} (${endpoint.source})`);
+        attempts.push(safeHttpAttempt(endpoint.source, response.status, errorText));
         recordProviderCircuitFailure(endpoint.source, response.status, latencyMs);
         // Sprint 115: Aufruf ins Metering-Ledger (429/Auth/sonstige).
         recordProviderCall({ source: endpoint.source, httpStatus: response.status, networkError: false, latencyMs });
@@ -753,14 +779,15 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
         }
         break;
       }
+      const result = normalizeStructuredResult((await response.json()) as InvokeResult, normalizedResponseFormat);
       recordPoolObservation(endpoint.source, { latencyMs });
       recordProviderCircuitSuccess(endpoint.source, latencyMs);
       recordProviderCall({ source: endpoint.source, httpStatus: response.status, networkError: false, latencyMs });
       runQuotaWarningCheck();
-      return (await response.json()) as InvokeResult;
-      } catch (error) {
-        lastError = error;
-        attempts.push({ source: endpoint.source, httpStatus: null, message: error instanceof Error ? error.message : String(error) });
+      return result;
+      } catch {
+        lastError = new Error(`LLM invoke failed: network or response error (${endpoint.source})`);
+        attempts.push({ source: endpoint.source, httpStatus: null, message: "network or response error" });
         recordProviderCircuitFailure(endpoint.source, null, Date.now() - startedAt);
         recordProviderCall({ source: endpoint.source, httpStatus: null, networkError: true, latencyMs: Date.now() - startedAt });
         recordProviderFailover({ source: endpoint.source, failoverTo: nextSource(ordered, endpoint.source) });
@@ -775,8 +802,9 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
   // offen sind. Lokale Quellen werden nicht doppelt versucht, falls der
   // Aufruf bereits im Zero-Config-Modus direkt lokal gestartet ist.
   if (!attempts.some((attempt) => attempt.source === "local-ollama" || attempt.source === "local-lmstudio")) {
-    const localEndpoint = await resolveLocalManagedEndpoint();
-    if (localEndpoint) {
+    for (const candidate of localLlmCandidates()) {
+      if (!(await probeLocalLlmEndpoint(candidate.baseUrl, candidate.apiKey))) continue;
+      const localEndpoint: ManagedLlmEndpoint = { source: candidate.source, url: `${candidate.baseUrl}/chat/completions`, apiKey: candidate.apiKey };
       const configuredLocalModels = model ? [model] : resolveManagedModelCandidates(localEndpoint.source);
       const discoveredLocalModels = model
         ? []
@@ -797,19 +825,20 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
           });
           const latencyMs = Date.now() - startedAt;
           if (response.ok) {
+            const result = normalizeStructuredResult((await response.json()) as InvokeResult, normalizedResponseFormat);
             recordProviderCall({ source: localEndpoint.source, httpStatus: response.status, networkError: false, latencyMs });
-            return (await response.json()) as InvokeResult;
+            return result;
           }
           const errorText = await response.text();
-          lastError = new Error(`LLM invoke failed: ${response.status} ${response.statusText} – ${errorText}`);
-          attempts.push({ source: localEndpoint.source, httpStatus: response.status, message: errorText });
+          lastError = new Error(`LLM invoke failed: ${response.status} (${localEndpoint.source})`);
+          attempts.push(safeHttpAttempt(localEndpoint.source, response.status, errorText));
           recordProviderCall({ source: localEndpoint.source, httpStatus: response.status, networkError: false, latencyMs });
-        } catch (error) {
-          lastError = error;
+        } catch {
+          lastError = new Error(`LLM invoke failed: network or response error (${localEndpoint.source})`);
           attempts.push({
             source: localEndpoint.source,
             httpStatus: null,
-            message: error instanceof Error ? error.message : String(error),
+            message: "network or response error",
           });
           recordProviderCall({
             source: localEndpoint.source,
@@ -825,6 +854,7 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
   // Sprint 153: Sind ALLE Versuche an Auth-/Guthaben-Problemen gescheitert,
   // ersetzt die Diagnose den kryptischen Roh-Fehler durch eine klare
   // Handlungsanweisung (gueltigen API-Key hinterlegen).
+  if (candidates.length === 0 && attempts.length === 0) throw new Error(MANAGED_LLM_NO_KEY_MESSAGE);
   const diagnostics = diagnoseLlmPoolFailure(attempts);
   // Sprint 196: Alle Routen fehlgeschlagen → kritische Telegram-Meldung (dedupliziert).
   void notifyTelegram(
@@ -893,10 +923,8 @@ export async function listLLMModels(): Promise<ModelsResponse> {
   });
 
   if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(
-      `List LLM models failed: ${response.status} ${response.statusText} – ${errorText}`,
-    );
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error(`List LLM models failed: ${response.status} (${managed.source})`);
   }
 
   return (await response.json()) as ModelsResponse;

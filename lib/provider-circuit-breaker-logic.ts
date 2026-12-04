@@ -25,4 +25,4 @@ export function providerCircuitSnapshot(now=Date.now()):ProviderCircuit[]{
   for(const source of circuits.keys())providerCircuitAllows(source,now);
   return [...circuits.values()].sort((a,b)=>a.source.localeCompare(b.source));
 }
-export function resetProviderCircuits(){circuits.clear();}
+export function resetProviderCircuits(source?: string){if(source===undefined)circuits.clear();else circuits.delete(source);}

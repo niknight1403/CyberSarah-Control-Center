@@ -52,8 +52,8 @@ const PROVIDER: LLMProviderDef[] = [
     id: "groq",
     name: "Groq (Free Tier)",
     baseUrl: "https://api.groq.com/openai/v1",
-    modell: "llama-3.3-70b-versatile",
-    envKeys: ["GROQ_API_KEY", "GROQCLOUD_API_KEY"],
+    modell: process.env.AI_GROQ_MODEL?.trim() || "qwen/qwen3.8-27b",
+    envKeys: ["AI_GROQ_API_KEY", "GROQ_API_KEY", "GROQCLOUD_API_KEY"],
     kostenlos: true,
     prioritaet: 1,
   },
@@ -61,8 +61,8 @@ const PROVIDER: LLMProviderDef[] = [
     id: "gemini",
     name: "Google Gemini (Free Tier)",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-    modell: "gemini-2.0-flash",
-    envKeys: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+    modell: process.env.AI_GEMINI_MODEL?.trim() || "gemini-flash-latest",
+    envKeys: ["AI_GEMINI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"],
     kostenlos: true,
     prioritaet: 2,
   },
@@ -70,8 +70,8 @@ const PROVIDER: LLMProviderDef[] = [
     id: "openrouter",
     name: "OpenRouter (:free Modelle)",
     baseUrl: "https://openrouter.ai/api/v1",
-    modell: "meta-llama/llama-3.3-70b-instruct:free",
-    envKeys: ["OPENROUTER_API_KEY"],
+    modell: "openrouter/free",
+    envKeys: ["AI_OPENROUTER_API_KEY", "OPENROUTER_API_KEY"],
     kostenlos: true,
     prioritaet: 3,
   },
@@ -106,7 +106,7 @@ const PROVIDER: LLMProviderDef[] = [
     id: "ollama",
     name: "Ollama (lokal, unbegrenzt)",
     baseUrl: process.env.OLLAMA_BASE_URL ?? "http://localhost:11434/v1",
-    modell: process.env.OLLAMA_MODELL ?? "llama3.3",
+    modell: process.env.AI_OLLAMA_MODEL?.trim() || process.env.OLLAMA_MODELL?.trim() || "qwen2.5:1.5b",
     envKeys: ["OLLAMA_API_KEY"],
     kostenlos: true,
     prioritaet: 7,
@@ -146,6 +146,8 @@ function holeZustand(def: LLMProviderDef): ProviderZustand {
     };
     zustaende.set(def.id, z);
   }
+  z.konfiguriert = holeKey(def) !== undefined || def.id === "ollama";
+  if (!z.konfiguriert) z.verfuegbar = false;
   return z;
 }
 
@@ -194,15 +196,15 @@ export async function routeLLM(optionen: RouteLLMOptionen): Promise<LLMRouteErge
 
   for (const def of reihenfolge) {
     const z = holeZustand(def);
-    if (optionen.nurKostenlos && !def.kostenlos) continue;
+    if (!def.kostenlos && (optionen.nurKostenlos !== false || process.env.AI_ALLOW_PAID_LLM_FALLBACK !== "true")) continue;
     if (def.id !== "ollama" && !z.konfiguriert) continue;
     if (istPausiert(z)) continue;
 
     versuchte.push(def.id);
     const key = holeKey(def) ?? "ollama";
+    z.letzteFehlermeldung = null;
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), optionen.zeitlimitMs ?? 20_000);
+      const signal = AbortSignal.timeout(optionen.zeitlimitMs ?? 20_000);
       const r = await fetch(`${def.baseUrl}/chat/completions`, {
         method: "POST",
         headers: {
@@ -220,12 +222,13 @@ export async function routeLLM(optionen: RouteLLMOptionen): Promise<LLMRouteErge
             { role: "user", content: optionen.prompt },
           ],
         }),
-        signal: controller.signal,
+        signal,
       });
-      clearTimeout(timer);
 
       if (!r.ok) {
-        throw new Error(`HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+        await r.body?.cancel().catch(() => undefined);
+        z.letzteFehlermeldung = `HTTP ${r.status}`;
+        throw new Error("provider HTTP error");
       }
       const data = (await r.json()) as { choices?: { message?: { content?: string } }[] };
       const text = data.choices?.[0]?.message?.content?.trim();
@@ -235,6 +238,7 @@ export async function routeLLM(optionen: RouteLLMOptionen): Promise<LLMRouteErge
       z.fehlerHintereinander = 0;
       z.letztePruefung = new Date().toISOString();
       z.letzteErfolgMeldung = `OK via ${def.modell}`;
+      z.letzteFehlermeldung = null;
       z.bedienteAnfragen += 1;
       aktiverProviderId = def.id;
       logger.info({ provider: def.id, modell: def.modell }, "LLM-Route erfolgreich (autonom gewählt)");
@@ -245,11 +249,11 @@ export async function routeLLM(optionen: RouteLLMOptionen): Promise<LLMRouteErge
         kostenpflichtig: !def.kostenlos,
         versuchteProvider: versuchte,
       };
-    } catch (err) {
+    } catch {
       z.verfuegbar = false;
       z.fehlerHintereinander += 1;
       z.letztePruefung = new Date().toISOString();
-      z.letzteFehlermeldung = err instanceof Error ? err.message : String(err);
+      z.letzteFehlermeldung ??= "Netzwerk-, Timeout- oder Antwortfehler";
       logger.warn(
         { provider: def.id, fehler: z.letzteFehlermeldung, versuch: z.fehlerHintereinander },
         "LLM-Provider fehlgeschlagen — Router wechselt autonom weiter",

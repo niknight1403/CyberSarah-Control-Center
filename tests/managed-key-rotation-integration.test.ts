@@ -215,6 +215,53 @@ describe(
     delete process.env.AI_OLLAMA_MODEL;
   });
 
+  it("reactivates a provider after its configured credential changes", async () => {
+    let geminiCalls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.includes(GEMINI_URL)) {
+        geminiCalls++;
+        return geminiCalls === 1
+          ? fakeResponse(401, { error: "unauthorized" })
+          : fakeResponse(200, { model: "gemini-flash-latest", content: "ok" });
+      }
+      return fakeResponse(200, { model: "gpt-4o-mini", content: "ok" });
+    }));
+    const messages = [{ role: "user" as const, content: "hi" }];
+    expect(await invokeLLM({ messages })).toMatchObject({ model: "gpt-4o-mini" });
+    process.env.AI_GEMINI_API_KEY = "fixture-rotated";
+    expect(await invokeLLM({ messages })).toMatchObject({ model: "gemini-flash-latest" });
+    expect(geminiCalls).toBe(2);
+  });
+
+  it("does not expose upstream error content in a failed invocation", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => fakeResponse(429, { error: "private-provider-payload" })));
+    const result = await invokeLLM({ messages: [{ role: "user", content: "hi" }] }).catch((error: unknown) => error);
+    expect(result).toBeInstanceOf(Error);
+    expect(String(result)).toContain("429");
+    expect(String(result)).not.toContain("private-provider-payload");
+  });
+
+  it("falls back on malformed structured responses and normalizes fenced JSON", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      calls.push(url);
+      const content = url.includes(GEMINI_URL)
+        ? "not a JSON response"
+        : "Result:\n```json\n{\"ready\":true}\n```";
+      return fakeResponse(200, {
+        model: "fixture-model",
+        choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }],
+      });
+    }));
+    const result = await invokeLLM({
+      messages: [{ role: "user", content: "return an object" }],
+      responseFormat: { type: "json_object" },
+    });
+    expect(result.choices[0].message.content).toBe('{"ready":true}');
+    expect(calls[0]).toContain(GEMINI_URL);
+    expect(calls[1]).toContain(OPENAI_URL);
+  });
+
   it("wirft den letzten Fehler, wenn alle Keys der Kette scheitern", async () => {
     const calls: Call[] = [];
     vi.stubGlobal(
