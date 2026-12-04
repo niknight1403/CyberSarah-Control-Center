@@ -5,6 +5,11 @@ on:
   pull_request:
     paths:
       - 'server/_core/llm.ts'
+      - 'server/_core/trpc.ts'
+      - 'server/development-chat.ts'
+      - 'server/model-router.ts'
+      - 'server/metering-router.ts'
+      - 'server/provider-metering.ts'
       - 'lib/managed-*-logic.ts'
       - 'lib/provider-circuit-breaker-logic.ts'
       - 'modules/revenue-os/artifacts/api-server/src/lib/llmRouter.ts'
