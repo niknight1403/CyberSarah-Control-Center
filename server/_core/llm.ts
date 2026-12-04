@@ -1,4 +1,5 @@
 import { ENV } from "./env";
+import { extractJsonObject } from "../../lib/json-extract-logic";
 
 import {
   isFreeManagedSource,
@@ -511,6 +512,29 @@ const normalizeResponseFormat = ({
   };
 };
 
+// Only normalize responses when the caller explicitly expects structured JSON.
+// Keep actual tool calls and plain-text responses untouched. Invalid content
+// must fail this route instead of being reported as a successful response.
+function normalizeStructuredResult(result: InvokeResult, format: ResponseFormat | undefined): InvokeResult {
+  if (!format || format.type === "text") return result;
+  if (!Array.isArray(result.choices) || result.choices.length === 0) {
+    throw new Error("Missing structured response choices");
+  }
+  return {
+    ...result,
+    choices: result.choices.map((choice) => {
+      if (choice.message.tool_calls?.length) return choice;
+      const content = choice.message.content;
+      const raw = typeof content === "string" ? content : Array.isArray(content)
+        ? content.filter((part): part is TextContent => part.type === "text").map((part) => part.text).join("\n")
+        : "";
+      const parsed = extractJsonObject(raw);
+      if (!parsed) throw new Error("Invalid structured JSON response");
+      return { ...choice, message: { ...choice.message, content: JSON.stringify(parsed) } };
+    }),
+  };
+}
+
 const RETRY_MAX_RETRIES = 4;
 const RETRY_BASE_DELAY_MS = 500;
 const RETRY_MAX_DELAY_MS = 30_000;
@@ -755,11 +779,12 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
         }
         break;
       }
+      const result = normalizeStructuredResult((await response.json()) as InvokeResult, normalizedResponseFormat);
       recordPoolObservation(endpoint.source, { latencyMs });
       recordProviderCircuitSuccess(endpoint.source, latencyMs);
       recordProviderCall({ source: endpoint.source, httpStatus: response.status, networkError: false, latencyMs });
       runQuotaWarningCheck();
-      return (await response.json()) as InvokeResult;
+      return result;
       } catch {
         lastError = new Error(`LLM invoke failed: network or response error (${endpoint.source})`);
         attempts.push({ source: endpoint.source, httpStatus: null, message: "network or response error" });
@@ -800,8 +825,9 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
           });
           const latencyMs = Date.now() - startedAt;
           if (response.ok) {
+            const result = normalizeStructuredResult((await response.json()) as InvokeResult, normalizedResponseFormat);
             recordProviderCall({ source: localEndpoint.source, httpStatus: response.status, networkError: false, latencyMs });
-            return (await response.json()) as InvokeResult;
+            return result;
           }
           const errorText = await response.text();
           lastError = new Error(`LLM invoke failed: ${response.status} (${localEndpoint.source})`);
