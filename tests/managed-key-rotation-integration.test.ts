@@ -241,6 +241,27 @@ describe(
     expect(String(result)).not.toContain("private-provider-payload");
   });
 
+  it("falls back on malformed structured responses and normalizes fenced JSON", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      calls.push(url);
+      const content = url.includes(GEMINI_URL)
+        ? "not a JSON response"
+        : "Result:\n```json\n{\"ready\":true}\n```";
+      return fakeResponse(200, {
+        model: "fixture-model",
+        choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }],
+      });
+    }));
+    const result = await invokeLLM({
+      messages: [{ role: "user", content: "return an object" }],
+      responseFormat: { type: "json_object" },
+    });
+    expect(result.choices[0].message.content).toBe('{"ready":true}');
+    expect(calls[0]).toContain(GEMINI_URL);
+    expect(calls[1]).toContain(OPENAI_URL);
+  });
+
   it("wirft den letzten Fehler, wenn alle Keys der Kette scheitern", async () => {
     const calls: Call[] = [];
     vi.stubGlobal(
