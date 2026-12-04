@@ -215,6 +215,32 @@ describe(
     delete process.env.AI_OLLAMA_MODEL;
   });
 
+  it("reactivates a provider after its configured credential changes", async () => {
+    let geminiCalls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.includes(GEMINI_URL)) {
+        geminiCalls++;
+        return geminiCalls === 1
+          ? fakeResponse(401, { error: "unauthorized" })
+          : fakeResponse(200, { model: "gemini-flash-latest", content: "ok" });
+      }
+      return fakeResponse(200, { model: "gpt-4o-mini", content: "ok" });
+    }));
+    const messages = [{ role: "user" as const, content: "hi" }];
+    expect(await invokeLLM({ messages })).toMatchObject({ model: "gpt-4o-mini" });
+    process.env.AI_GEMINI_API_KEY = "fixture-rotated";
+    expect(await invokeLLM({ messages })).toMatchObject({ model: "gemini-flash-latest" });
+    expect(geminiCalls).toBe(2);
+  });
+
+  it("does not expose upstream error content in a failed invocation", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => fakeResponse(429, { error: "private-provider-payload" })));
+    const result = await invokeLLM({ messages: [{ role: "user", content: "hi" }] }).catch((error: unknown) => error);
+    expect(result).toBeInstanceOf(Error);
+    expect(String(result)).toContain("429");
+    expect(String(result)).not.toContain("private-provider-payload");
+  });
+
   it("wirft den letzten Fehler, wenn alle Keys der Kette scheitern", async () => {
     const calls: Call[] = [];
     vi.stubGlobal(
