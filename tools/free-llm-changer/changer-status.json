@@ -1,5 +1,5 @@
 {
-  "stand": "2026-12-04T17:49:26",
+  "stand": "2026-12-05T00:37:24",
   "aktiv": "gemini",
   "aktiv_name": "Google Gemini Free Tier (Hauptkey)",
   "endpunkt": "https://generativelanguage.googleapis.com/v1beta/openai/",
@@ -25,16 +25,16 @@
       "id": "groq",
       "status": "VERFUEGBAR",
       "http_status": null,
-      "modell": "qwen/qwen3.8-27b",
-      "detail": "qwen/qwen3.8-27b",
+      "modell": "openai/gpt-oss-120b",
+      "detail": "openai/gpt-oss-120b",
       "hinweis": null
     },
     {
       "id": "openrouter",
-      "status": "NICHT KONFIGURIERT/ERREICHBAR",
-      "http_status": 400,
-      "modell": "scaledown/toolcall:free",
-      "detail": "400 scaledown/toolcall:free",
+      "status": "VERFUEGBAR",
+      "http_status": null,
+      "modell": "~recursive/flint-latest:free",
+      "detail": "~recursive/flint-latest:free",
       "hinweis": null
     },
     {
