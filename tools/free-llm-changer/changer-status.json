@@ -1,16 +1,16 @@
 {
-  "stand": "2026-12-05T08:45:50",
-  "aktiv": "gemini",
-  "aktiv_name": "Google Gemini Free Tier (Hauptkey)",
-  "endpunkt": "https://generativelanguage.googleapis.com/v1beta/openai/",
-  "modell": "gemma-4-26b-a4b-it",
+  "stand": "2026-12-05T17:44:00",
+  "aktiv": "groq",
+  "aktiv_name": "Groq Free Tier",
+  "endpunkt": "https://api.groq.com/openai/v1",
+  "modell": "qwen/qwen3.8-27b",
   "anbieter": [
     {
       "id": "gemini",
-      "status": "VERFUEGBAR",
+      "status": "NICHT KONFIGURIERT/ERREICHBAR",
       "http_status": null,
-      "modell": "gemma-4-26b-a4b-it",
-      "detail": "gemma-4-26b-a4b-it",
+      "modell": "gemma-4-31b-it",
+      "detail": "000 gemma-4-31b-it",
       "hinweis": null
     },
     {
@@ -31,10 +31,10 @@
     },
     {
       "id": "openrouter",
-      "status": "VERFUEGBAR",
-      "http_status": null,
-      "modell": "~recursive/flint-latest:free",
-      "detail": "~recursive/flint-latest:free",
+      "status": "NICHT KONFIGURIERT/ERREICHBAR",
+      "http_status": 400,
+      "modell": "scaledown/toolcall:free",
+      "detail": "400 scaledown/toolcall:free",
       "hinweis": null
     },
     {
