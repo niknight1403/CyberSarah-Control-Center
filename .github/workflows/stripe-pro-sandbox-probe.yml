@@ -1,0 +1,27 @@
+name: Stripe Pro Sandbox Checkout Probe
+on:
+  push:
+    branches:
+      - diagnostics/stripe-pro-sandbox-20261206
+    paths:
+      - '.github/workflows/stripe-pro-sandbox-probe.yml'
+      - 'scripts/stripe-pro-sandbox-probe.mjs'
+permissions:
+  contents: read
+jobs:
+  sandbox-checkout:
+    if: github.repository == 'niknight1403/CyberSarah-Control-Center'
+    runs-on: ubuntu-latest
+    environment: ci-stripe-e2e
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Create and expire a test-only Stripe Checkout session
+        env:
+          STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+        run: node scripts/stripe-pro-sandbox-probe.mjs
