@@ -1,0 +1,18 @@
+# Opt-in blueprint. Intentionally NOT the repository-root render.yaml.
+services:
+  - type: web
+    name: cybersarah-revenue-readonly-bridge
+    runtime: node
+    plan: free
+    rootDir: ops/revenue-readonly-bridge
+    autoDeployTrigger: "off"
+    buildCommand: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+    startCommand: npm start
+    healthCheckPath: /api/healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: BRIDGE_KEY
+        sync: false
+      - key: BRIDGE_DATABASE_URL
+        sync: false

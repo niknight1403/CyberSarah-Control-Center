@@ -1,0 +1,44 @@
+name: Revenue Standby Isolated Check
+on:
+  push:
+    branches:
+      - integration/revenue-readonly-standby
+    paths:
+      - 'ops/revenue-readonly-bridge/**'
+      - '.github/workflows/revenue-standby-verify.yml'
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: bridgefixture
+          POSTGRES_PASSWORD: bridgefixture
+          POSTGRES_DB: bridge_contract_fixture
+        ports:
+          - 15443:5432
+        options: >-
+          --health-cmd "pg_isready -U bridgefixture -d bridge_contract_fixture"
+          --health-interval 5s
+          --health-timeout 4s
+          --health-retries 12
+    defaults:
+      run:
+        working-directory: ops/revenue-readonly-bridge
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - name: Test real PostgreSQL permissions and readiness
+        env:
+          BRIDGE_TEST_DB: postgresql://bridgefixture:bridgefixture@127.0.0.1:15443/bridge_contract_fixture
+        run: node postgres-contract.mjs
