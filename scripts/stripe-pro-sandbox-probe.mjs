@@ -1,3 +1,6 @@
+import { randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
+
 const key = (process.env.STRIPE_TEST_SECRET_KEY ?? '').trim();
 const tag = 'cs-pro-sandbox-' + (process.env.GITHUB_RUN_ID ?? 'local') + '-' + (process.env.GITHUB_RUN_ATTEMPT ?? '1');
 const origin = 'https://api.stripe.com';
@@ -5,6 +8,7 @@ let phase = 'test credential guard';
 let stepIndex = 0;
 const cleanup = [];
 let exit = 0;
+let pool;
 
 async function request(method, path, values) {
   const url = new URL(path, origin);
@@ -40,6 +44,13 @@ function tracked(result, prefix, close) {
 
 try {
   if (!/^(sk|rk)_test_[a-zA-Z0-9]+$/.test(key)) throw new Error('Test credential missing or invalid; no request sent');
+  phase = 'local database guard';
+  const dbUrl = process.env.PRO_CHECKOUT_TEST_DB ?? '';
+  if (dbUrl !== 'postgresql://postgres:postgres@127.0.0.1:5432/pro_checkout_ci') throw new Error('test database must be the isolated CI service');
+  process.env.DATABASE_URL = dbUrl;
+  const { Pool } = await import('pg');
+  pool = new Pool({ connectionString: dbUrl, max: 2 });
+  await pool.query(await readFile('tests/fixtures/stripe-pro-entitlements-ci.sql', 'utf8'));
   phase = 'test catalog read';
   const catalog = await request('GET', '/v1/prices?limit=1');
   if (!Array.isArray(catalog.data) || catalog.data.some(price => price.livemode !== false)) {
@@ -70,12 +81,15 @@ try {
   phase = 'open test checkout through CyberSarah';
   process.env.STRIPE_MODE = 'test';
   process.env.STRIPE_SECRET_KEY = key;
-  process.env.STRIPE_WEBHOOK_SECRET = 'whsec_ci_no_incoming_webhooks';
+  process.env.STRIPE_WEBHOOK_SECRET = 'whsec_' + randomBytes(24).toString('hex');
   process.env.APP_BASE_URL = 'https://example.com';
   process.env.STRIPE_PRICE_ID_PRO = price;
   delete process.env.STRIPE_PRICE_ID;
-  const { createTierCheckoutSession } = await import('../server/billing.ts');
-  const app = await createTierCheckoutSession({ id: 1, name: null, email: null, stripeCustomerId: customer }, 'pro');
+  const { createTierCheckoutSession, getBillingOverview, processStripeWebhook, StripeWebhookSignatureError } = await import('../server/billing.ts');
+  const user = { id: 1, name: null, email: null, stripeCustomerId: customer, role: 'user' };
+  const before = await getBillingOverview(user);
+  if (before.tierActive || before.entitlements.includes('agent')) throw new Error('Unpaid user must not have Pro');
+  const app = await createTierCheckoutSession(user, 'pro');
   if (app.tier !== 'pro' || !/^cs_test_[a-zA-Z0-9]+$/.test(app.sessionId)) throw new Error('Checkout is not test-only Pro');
   // Record this ID for cleanup before the follow-up read can fail.
   cleanup.push({ id: app.sessionId, close: id => request('POST', '/v1/checkout/sessions/' + id + '/expire') });
@@ -91,6 +105,70 @@ try {
     throw new Error('Unexpected checkout response');
   }
   console.log('PASS: CyberSarah opened an unpaid Stripe sandbox Checkout Session for Pro, 19.90 EUR/month.');
+  
+  // The hosted page above remains unpaid. Drive a separate real TEST
+  // subscription using Stripe's documented test payment token.
+  phase = 'activate Stripe test subscription';
+  const method = await request('POST', '/v1/payment_methods', { type: 'card', 'card[token]': 'tok_visa' });
+  if (method.livemode !== false || !/^pm_[A-Za-z0-9]+$/.test(method.id)) throw new Error('Test payment method required');
+  const attached = await request('POST', '/v1/payment_methods/' + method.id + '/attach', { customer });
+  if (attached.livemode !== false || attached.customer !== customer) throw new Error('Test customer confirmation missing');
+  const sub = await request('POST', '/v1/subscriptions', {
+    customer, default_payment_method: method.id,
+    'items[0][price]': price, payment_behavior: 'error_if_incomplete',
+    'metadata[cyberSarahUserId]': '1', 'metadata[tier]': 'pro',
+  });
+  const subId = tracked(sub, 'sub_', id => request('DELETE', '/v1/subscriptions/' + id));
+  if (sub.status !== 'active' || !/^in_[A-Za-z0-9]+$/.test(sub.latest_invoice)) throw new Error('Test subscription not active');
+  const invoice = await request('GET', '/v1/invoices/' + sub.latest_invoice);
+  if (invoice.livemode !== false || invoice.status !== 'paid' || invoice.amount_paid !== 1990 || invoice.currency !== 'eur') {
+    throw new Error('A paid test invoice for exactly 19.90 EUR is required');
+  }
+  console.log('PASS: Stripe returned a paid sandbox Pro invoice.');
+  
+  // Deliver real sandbox objects through the actual webhook handler. An
+  // ephemeral signing secret simulates delivery locally, never to production.
+  phase = 'signature, entitlement and replay gates';
+  const { default: Stripe } = await import('stripe');
+  const signer = new Stripe(key);
+  async function deliver(id, type, object, created, badSignature = false) {
+    const payload = JSON.stringify({ id, object: 'event', created, livemode: false, type, data: { object } });
+    const header = signer.webhooks.generateTestHeaderString({
+      payload, secret: badSignature ? 'whsec_intentionally_wrong' : process.env.STRIPE_WEBHOOK_SECRET,
+    });
+    return processStripeWebhook(Buffer.from(payload), header);
+  }
+  const created = Math.floor(Date.now() / 1000);
+  const eventId = 'evt_' + tag.replaceAll('-', '_');
+  let rejected = false;
+  try { await deliver(eventId, 'invoice.paid', invoice, created, true); }
+  catch (error) { rejected = error instanceof StripeWebhookSignatureError; }
+  if (!rejected || (await getBillingOverview(user)).entitlements.includes('agent')) {
+    throw new Error('Bad webhook signature altered entitlements');
+  }
+  const first = await deliver(eventId, 'invoice.paid', invoice, created);
+  const updated = await getBillingOverview(user);
+  if (!first.received || first.duplicate || updated.tier !== 'pro' || !updated.tierActive ||
+      !updated.entitlements.includes('agent') || !updated.entitlements.includes('preview') ||
+      updated.entitlements.includes('ki_provider')) throw new Error('Paid Pro entitlements incorrect');
+  const again = await deliver(eventId, 'invoice.paid', invoice, created);
+  if (!again.duplicate) throw new Error('Webhook replay was not deduplicated');
+  const ledger = await pool.query('SELECT count(*)::int AS n FROM "billingSubscriptions" WHERE "userId" = 1');
+  if (ledger.rows[0].n !== 1) throw new Error('Duplicate subscription row');
+  console.log('PASS: Invalid signature rejected; signed paid event unlocked Pro once, with no Expert privilege.');
+  
+  phase = 'cancel sandbox subscription and revoke Pro';
+  const ended = await request('DELETE', '/v1/subscriptions/' + subId);
+  if (ended.livemode !== false || ended.status !== 'canceled') throw new Error('Test cancellation not confirmed');
+  const itemIndex = cleanup.findIndex(record => record.id === subId);
+  if (itemIndex >= 0) cleanup.splice(itemIndex, 1);
+  await deliver(eventId + '_deleted', 'customer.subscription.deleted', ended, created + 1);
+  const canceled = await getBillingOverview(user);
+  if (canceled.tierActive || canceled.entitlements.includes('agent') || !canceled.entitlements.includes('chat')) {
+    throw new Error('Cancellation did not revoke exactly the paid functions');
+  }
+  console.log('PASS: Cancellation revoked Pro and kept free chat access.');
+
 
 } catch (error) {
   const message = error instanceof Error ? error.message : '';
@@ -107,6 +185,7 @@ try {
       exit = 1;
     }
   }
-  if (exit === 0) console.log('PASS: test session expired, test customer deleted, fixture price and product archived. No payment submitted.');
+  await pool?.end();
+  if (exit === 0) console.log('PASS: Test objects retired. No live payment or production webhook submitted.');
 }
 process.exitCode = exit;

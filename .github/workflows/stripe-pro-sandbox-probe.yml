@@ -1,4 +1,4 @@
-name: Stripe Pro Sandbox Checkout Probe
+name: Stripe Pro Sandbox Checkout and Entitlements
 on:
   push:
     branches:
@@ -13,7 +13,21 @@ jobs:
     if: github.repository == 'niknight1403/CyberSarah-Control-Center'
     runs-on: ubuntu-latest
     environment: ci-stripe-e2e
-    timeout-minutes: 5
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pro_checkout_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pro_checkout_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,8 +37,9 @@ jobs:
           node-version: 22
       - name: Install locked dependencies without lifecycle scripts
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Create and expire a test-only CyberSarah Checkout session
+      - name: Prove test checkout, payment webhook and Pro entitlements
         env:
           STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
           NODE_ENV: test
+          PRO_CHECKOUT_TEST_DB: postgresql://postgres:postgres@127.0.0.1:5432/pro_checkout_ci
         run: node --import tsx scripts/stripe-pro-sandbox-probe.mjs
