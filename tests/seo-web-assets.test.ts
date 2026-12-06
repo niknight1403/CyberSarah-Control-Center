@@ -87,11 +87,13 @@ describe("Crawler-Dateien", () => {
 
   it("fuehrt die oeffentlichen Verkaufsseiten auf", () => {
     const sitemap = readFileSync("public/sitemap.xml", "utf8");
-    expect(sitemap).toContain("<loc>https://app.cybersarah-ki.com/landing</loc>");
-    expect(sitemap).toContain("<loc>https://app.cybersarah-ki.com/ai-influenza</loc>");
-    // Jede <url> braucht loc, lastmod und priority — sonst meckern Crawler.
     const urls = sitemap.split("<url>").slice(1);
-    expect(urls).toHaveLength(3);
+    expect(urls.map((entry) => entry.match(/<loc>(.*?)<\/loc>/)?.[1]).sort()).toEqual([
+      "https://app.cybersarah-ki.com/",
+      "https://app.cybersarah-ki.com/ai-influenza",
+      "https://app.cybersarah-ki.com/angebote",
+      "https://app.cybersarah-ki.com/landing",
+    ]);
     for (const entry of urls) {
       expect(entry).toContain("<loc>");
       expect(entry).toMatch(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
