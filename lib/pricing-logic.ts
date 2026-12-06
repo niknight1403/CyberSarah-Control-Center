@@ -23,9 +23,9 @@ export const RECOMMENDED_TIER: SubscriptionTier = "pro";
 
 export function tierPriceCents(tier: SubscriptionTier, env: Record<string, string | undefined>): number | null {
   const raw = env[TIER_PRICE_ENV_CENTS[tier]]?.trim();
-  if (!raw) return null;
-  const value = Number.parseInt(raw, 10);
-  return Number.isFinite(value) && value >= 0 ? value : null;
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) ? value : null;
 }
 
 export function formatPrice(amountCents: number | null): string {

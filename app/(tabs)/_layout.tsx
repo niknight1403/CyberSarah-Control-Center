@@ -1,7 +1,8 @@
-import { router, Tabs } from "expo-router";
+import { router, Tabs, useGlobalSearchParams } from "expo-router";
 import { useEffect } from "react";
 
 import { useOnboarding } from "@/hooks/use-onboarding";
+import { accountOfferPath, requestedOffer } from "@/lib/offer-navigation";
 import { authGateRoute, resolveAuthGate } from "@/lib/auth-gate-logic";
 import { trpc } from "@/lib/trpc";
 import { HapticTab } from "@/components/haptic-tab";
@@ -34,10 +35,19 @@ export default function TabLayout() {
     user: accountQuery.data ?? null,
     onboardingStatus: onboardingStatus === "incomplete" ? "incomplete" : onboardingStatus === "checking" ? "loading" : "complete",
   });
+  const { offer } = useGlobalSearchParams<{ offer?: string }>();
+  const selectedOffer = requestedOffer(offer);
   useEffect(() => {
     const route = authGateRoute(gatePhase);
-    if (route) router.replace(route);
-  }, [gatePhase]);
+    if (!route) return;
+    if (selectedOffer && route === "/login") {
+      router.replace({ pathname: "/login", params: { next: accountOfferPath(selectedOffer) } });
+    } else if (selectedOffer && route === "/onboarding") {
+      router.replace({ pathname: "/onboarding", params: { offer: selectedOffer } });
+    } else {
+      router.replace(route);
+    }
+  }, [gatePhase, selectedOffer]);
   const { width } = useWindowDimensions();
   const wide = Platform.OS === "web" && isWideViewport(width);
 

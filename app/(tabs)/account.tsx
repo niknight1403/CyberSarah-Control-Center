@@ -18,9 +18,13 @@ import * as Auth from "@/lib/_core/auth";
 import { accentAlpha, glassDepth, glassPalette, glassRadii, glassSpacing, glassSurface, glassType } from "@/lib/design/future-glass";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
+
+import { requestedOffer } from "@/lib/offer-navigation";
+import { TIER_LABELS } from "@/lib/subscription-tiers-logic";
 
 export default function AccountScreen() {
+  const selectedOffer = requestedOffer(useLocalSearchParams<{ offer?: string }>().offer);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -75,6 +79,7 @@ export default function AccountScreen() {
   }, [accountQuery.error, localUser]);
 
   const user = accountQuery.data ?? localUser;
+  const launch = trpc.billing.launchChecklist.useQuery(undefined, { enabled: accountQuery.data?.role === "admin", retry: false });
   const stripeAdminQuery = trpc.appStatus.integrationStatus.useQuery(undefined, { enabled: accountQuery.data?.role === "admin", retry: false, staleTime: 120_000 });
   const stripeCatalog = trpc.appStatus.stripeCatalog.useQuery(undefined, { enabled: false, retry: false });
   const stripeCampaign = trpc.appStatus.stripeCampaignDraft.useMutation();
@@ -328,6 +333,12 @@ export default function AccountScreen() {
                       Ein Abonnement oder Stripe-Checkout ist nicht erforderlich.
                     </Text>
                   </GlassCard>
+                  <GlassCard accent="cyan" style={styles.billingCard}>
+                    <Text style={styles.billingTitle}>NÄCHSTER UMSATZSCHRITT</Text>
+                    <Text style={styles.billingCopy}>{launch.data ? launch.data.next.title : launch.isError ? "Prüfung nicht erreichbar." : "Konfiguration wird geprüft …"}</Text>
+                    {launch.data ? <Text style={styles.billingCopy}>{launch.data.next.detail}</Text> : null}
+                    <Text style={styles.billingCopy}>Konfigurationsprüfung. Kein Kauf-, Reichweiten- oder Umsatznachweis.</Text>
+                  </GlassCard>
                   <GlowButton label="Admin-Control-Center öffnen" onPress={() => router.push("/admin")} accent="cyan" variant="secondary" testID="account-open-admin" />
                 </>
               ) : (
@@ -341,6 +352,7 @@ export default function AccountScreen() {
                       {billingQuery.data.lifecycle.retentionEligible ? " · Rückgewinnung möglich" : ""}
                     </Text>
                   ) : null}
+                  {selectedOffer ? <Text style={styles.billingCopy}>Ausgewählt: {TIER_LABELS[selectedOffer]}. Checkout startet erst, wenn du den Tarif hier bestätigst.</Text> : null}
                   <View style={styles.tierRow}>
                     {(["lite", "pro", "expert"] as const).map((tier) => (
                       <GlowButton
@@ -349,7 +361,7 @@ export default function AccountScreen() {
                         onPress={() => void openCheckout(tier)}
                         disabled={checkoutMutation.isPending}
                         accent="green"
-                        variant={billingQuery.data?.tier === tier ? "primary" : "ghost"}
+                        variant={(selectedOffer ?? billingQuery.data?.tier) === tier ? "primary" : "ghost"}
                       />
                     ))}
                   </View>

@@ -139,6 +139,10 @@ export default function LoginScreen() {
               )}
             </Pressable>
 
+            <Pressable accessibilityRole="link" onPress={() => router.push("/landing")} style={styles.googleButton}>
+              <Text style={styles.googleText}>Angebote ohne Anmeldung ansehen</Text>
+            </Pressable>
+
             {/* Auth-Session erst mounten, wenn die Server-Konfiguration da ist
                 (Web-Fix: useIdTokenAuthRequest crasht ohne Client-ID). */}
             {googleLogin.session}

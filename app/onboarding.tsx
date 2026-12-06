@@ -19,7 +19,7 @@
  *    zeigt, statt nur Beschreibungstext — "wie fuehlt sich das an".
  */
 import { LinearGradient } from "expo-linear-gradient";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import Animated, {
@@ -33,6 +33,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { accountOfferPath, requestedOffer } from "@/lib/offer-navigation";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useOnboarding } from "@/hooks/use-onboarding";
 import { DEFAULT_DESIGN_THEME, type DesignTheme } from "@/lib/design-theme-logic";
@@ -136,6 +137,7 @@ export default function OnboardingScreen() {
   const { width } = useWindowDimensions();
   const { setDesignTheme, setThemePreference } = useThemeContext();
   const { completeOnboarding } = useOnboarding();
+  const selectedOffer = requestedOffer(useLocalSearchParams<{ offer?: string }>().offer);
 
   const [stepIndex, setStepIndex] = useState(0);
   // Der neue Neon-Look startet bewusst dunkel; "System" bleibt später auswählbar.
@@ -155,8 +157,8 @@ export default function OnboardingScreen() {
     setDesignTheme(DEFAULT_DESIGN_THEME);
     setThemePreference(normalizeThemePreference(preferenceChoice));
     await completeOnboarding();
-    router.replace("/(tabs)");
-  }, [completeOnboarding, preferenceChoice, setDesignTheme, setThemePreference, step.isLast]);
+    router.replace(selectedOffer ? (accountOfferPath(selectedOffer) as never) : "/(tabs)");
+  }, [completeOnboarding, preferenceChoice, selectedOffer, setDesignTheme, setThemePreference, step.isLast]);
 
   const isWide = width >= 640;
   const isWelcome = step.slide.id === "welcome";
