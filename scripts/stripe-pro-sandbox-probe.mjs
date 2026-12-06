@@ -59,23 +59,38 @@ try {
     'metadata[diagnostic]': tag,
   }), 'price_', id => request('POST', '/v1/prices/' + id, { active: 'false' }));
 
-  phase = 'open test checkout';
-  const session = await request('POST', '/v1/checkout/sessions', {
-    mode: 'subscription',
-    'line_items[0][price]': price, 'line_items[0][quantity]': '1',
-    'metadata[tier]': 'pro', 'subscription_data[metadata][tier]': 'pro',
+  phase = 'isolated test customer';
+  const customer = tracked(await request('POST', '/v1/customers', {
+    name: 'CyberSarah Pro – CI Test Only',
     'metadata[diagnostic]': tag,
-    success_url: 'https://example.com/checkout-test/success',
-    cancel_url: 'https://example.com/checkout-test/cancel',
-  });
-  tracked(session, 'cs_test_', id => request('POST', '/v1/checkout/sessions/' + id + '/expire'));
+  }), 'cus_', id => request('DELETE', '/v1/customers/' + id));
+
+  // Import the actual app checkout only after the Stripe test key and all
+  // fixture IDs have been verified. This CI process has no production credentials.
+  phase = 'open test checkout through CyberSarah';
+  process.env.STRIPE_MODE = 'test';
+  process.env.STRIPE_SECRET_KEY = key;
+  process.env.STRIPE_WEBHOOK_SECRET = 'whsec_ci_no_incoming_webhooks';
+  process.env.APP_BASE_URL = 'https://example.com';
+  process.env.STRIPE_PRICE_ID_PRO = price;
+  delete process.env.STRIPE_PRICE_ID;
+  const { createTierCheckoutSession } = await import('../server/billing.ts');
+  const app = await createTierCheckoutSession({ id: 1, name: null, email: null, stripeCustomerId: customer }, 'pro');
+  if (app.tier !== 'pro' || !/^cs_test_[a-zA-Z0-9]+$/.test(app.sessionId)) throw new Error('Checkout is not test-only Pro');
+  // Record this ID for cleanup before the follow-up read can fail.
+  cleanup.push({ id: app.sessionId, close: id => request('POST', '/v1/checkout/sessions/' + id + '/expire') });
+  const session = await request('GET', '/v1/checkout/sessions/' + app.sessionId);
+  if (session.livemode !== false || session.id !== app.sessionId ||
+      session.customer !== customer || session.url !== app.url ||
+      session.success_url !== 'https://example.com/account?checkout=success&tier=pro&session_id={CHECKOUT_SESSION_ID}' ||
+      session.cancel_url !== 'https://example.com/account?checkout=cancelled&tier=pro') throw new Error('Unexpected app checkout contract');
   const checkout = new URL(session.url);
   if (session.status !== 'open' || session.mode !== 'subscription' || session.payment_status !== 'unpaid' ||
       session.amount_total !== 1990 || session.currency !== 'eur' || session.metadata?.tier !== 'pro' ||
       checkout.protocol !== 'https:' || checkout.hostname !== 'checkout.stripe.com') {
     throw new Error('Unexpected checkout response');
   }
-  console.log('PASS: Stripe opened an unpaid sandbox Checkout Session for Pro, 19.90 EUR/month.');
+  console.log('PASS: CyberSarah opened an unpaid Stripe sandbox Checkout Session for Pro, 19.90 EUR/month.');
 
 } catch (error) {
   const message = error instanceof Error ? error.message : '';
@@ -86,12 +101,12 @@ try {
   for (const { id, close } of cleanup.reverse()) {
     try {
       const result = await close(id);
-      if (result.livemode !== false) throw new Error('Cleanup mode mismatch');
+      if (id.startsWith('cus_') ? result.deleted !== true || result.id !== id : result.livemode !== false) throw new Error('Cleanup mode mismatch');
     } catch {
       console.error('FAIL: site-isolated test object could not be retired; no live changes were attempted.');
       exit = 1;
     }
   }
-  if (exit === 0) console.log('PASS: test session expired, fixture price and product archived. No payment submitted.');
+  if (exit === 0) console.log('PASS: test session expired, test customer deleted, fixture price and product archived. No payment submitted.');
 }
 process.exitCode = exit;
