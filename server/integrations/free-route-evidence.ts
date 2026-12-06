@@ -8,7 +8,7 @@ type EvidenceStatus = "not_configured" | "invalid_configuration" | "not_checked"
 type Evidence = { status: EvidenceStatus; checkedAt: string | null; chat: boolean; tools: boolean };
 const empty = (status: EvidenceStatus): Evidence => ({ status, checkedAt: null, chat: false, tools: false });
 
-function loadSettings(env: NodeJS.ProcessEnv): Settings | EvidenceStatus {
+function loadSettings(env: Record<string, string | undefined>): Settings | EvidenceStatus {
   const base = env.FREE_ROUTE_HUNTER_API_BASE?.trim();
   const key = env.FREE_ROUTE_HUNTER_ROUTER_KEY?.trim();
   if (!base && !key) return "not_configured";
@@ -92,7 +92,7 @@ function validTool(message: Record<string, unknown> | null): boolean {
 }
 
 /** Cache is process-local; configuration changes invalidate evidence and isolate in-flight results. */
-export function createFreeRouteEvidence(readEnv = () => process.env, send: Fetcher = fetch, now = Date.now) {
+export function createFreeRouteEvidence(readEnv: () => Record<string, string | undefined> = () => process.env, send: Fetcher = fetch, now = Date.now) {
   let active: Settings | undefined;
   let previous: Evidence = empty("not_checked");
   let nextAllowed = -Infinity;
