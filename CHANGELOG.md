@@ -4,6 +4,12 @@ Alle nennenswerten Aenderungen am CyberSarah Control Center werden hier
 dokumentiert. Releases folgen der Versionierung MAJOR.MINOR.PATCH;
 Sprint-Abschnitte darunter liefern die Detailtiefe je Iteration.
 
+## 06.12.2026 — Release v4.3.1: Verständlicher Systemwechsel
+
+- Die Hauptnavigation heißt Start, Umsatz, Studio, Agenten und Konto. Die Systemwahl sitzt getrennt davon oben im Umsatzbereich.
+- Systemkarten umbrechen anhand der verfügbaren Breite, unterstützen große Schrift und markieren den aktiven Bereich zusätzlich zum Farbakzent.
+- Das Agentenstudio auf dem Dashboard zeigt eine skalierbare Orbitalgrafik mit echtem Status; bestehende Ziele und Berechtigungen bleiben unverändert.
+
 ## 11.11.2026 — Sprint 11.4: "unklar" trennt Entscheidung von kaputtem Zugang
 
 - **Problem in der Oberflaeche:** die Betriebsuebersicht zeigte `Unklar 19`. Der Zaehler vermischte zwei Dinge mit verschiedenen naechsten Schritten — Vorgaenge, die eine menschliche Entscheidung brauchen, und Vorgaenge, deren Plattformzugang unbrauchbar ist.

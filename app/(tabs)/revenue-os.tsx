@@ -7,6 +7,7 @@ import { GlassBackdrop } from "@/components/glass/glass-backdrop";
 import { AiCore } from "@/components/glass/ai-core";
 import { GlassCard, GlowButton, StatusChip } from "@/components/glass/glass-primitives";
 import { AutonomousDraftsCard } from "@/components/glass/autonomous-drafts";
+import { RevenueSystemTabs, type RevenueSystemItem } from "@/components/glass/revenue-system-tabs";
 import { RevenueAutopilotCard } from "@/components/glass/revenue-autopilot-card";
 import { NavDrawer, NavDrawerButton, useNavDrawer } from "@/components/responsive/nav-drawer";
 import { glassPalette, glassSurface } from "@/lib/design/future-glass";
@@ -20,13 +21,13 @@ const PERSONA_ACCENTS: Record<InfluencerPersonaId, Accent> = {
   nova: "cyan", mira: "purple", juno: "magenta", lina: "blue", kaya: "green", zara: "amber",
 };
 
-const SECTIONS: { key: Section; label: string; icon: string; accent: "cyan" | "purple" | "magenta" | "blue" | "green" }[] = [
+const SECTIONS = [
   { key: "influencer", label: "6 KI-Creator", icon: "✦", accent: "cyan" },
   { key: "hara", label: "HARA", icon: "⚡", accent: "purple" },
   { key: "saas", label: "SaaS", icon: "▦", accent: "magenta" },
-  { key: "loop", label: "Loop Revenue", icon: "↻", accent: "blue" },
+  { key: "loop", label: "Loop Engineering", icon: "↻", accent: "blue" },
   { key: "trading", label: "Micro Trading", icon: "⌁", accent: "green" },
-];
+] as const satisfies readonly RevenueSystemItem<Section>[];
 
 const PLATFORMS: { value: InfluencerPlatform; label: string }[] = [
   { value: "linkedin", label: "LinkedIn" },
@@ -35,10 +36,6 @@ const PLATFORMS: { value: InfluencerPlatform; label: string }[] = [
   { value: "x", label: "X" },
   { value: "threads", label: "Threads" },
 ];
-
-function SectionButton({ item, active, onPress }: { item: (typeof SECTIONS)[number]; active: boolean; onPress: () => void }) {
-  return <Pressable accessibilityRole="tab" accessibilityState={{ selected: active }} onPress={onPress} style={[styles.sectionButton, active && { borderColor: glassPalette[item.accent], backgroundColor: `${glassPalette[item.accent]}20` }]}><Text style={[styles.sectionIcon, { color: active ? glassPalette[item.accent] : glassSurface.textMuted }]}>{item.icon}</Text><Text style={[styles.sectionLabel, active && { color: glassPalette[item.accent] }]}>{item.label}</Text></Pressable>;
-}
 
 function MissionControl() {
   const q = trpc.revenueOsV2.overview.useQuery(undefined, { retry: false, refetchInterval: 60_000 });
@@ -193,12 +190,48 @@ export default function RevenueOsScreen() {
   const [showMissionControl, setShowMissionControl] = useState(false);
   const navDrawer = useNavDrawer();
   const active = useMemo(() => SECTIONS.find((item) => item.key === section) ?? SECTIONS[0], [section]);
-  return <GlassBackdrop accent={active.accent}><ScreenContainer edges={["top", "left", "right"]} containerClassName="bg-transparent" safeAreaClassName="bg-transparent"><View style={styles.topBar}><NavDrawerButton {...navDrawer.hamburgerProps} tint={glassPalette.cyan} /><View style={styles.titleBlock}><Text style={styles.eyebrow}>CYBERSARAH · REVENUE OS</Text><Text style={styles.title}>Revenue & Creator OS</Text></View><StatusChip label="Live-Status je Modul" accent="cyan" /></View><Pressable accessibilityRole="button" accessibilityLabel="AI Influenza Team öffnen" onPress={() => router.push("/(tabs)/ai-influenza-team")} style={[styles.missionToggle,{borderColor:`${glassPalette.magenta}88`}]}><Text style={[styles.missionToggleText,{color:glassPalette.magenta}]}>AI Influenza Team · Agency & Kundenumsatz</Text></Pressable><Pressable accessibilityRole="button" onPress={() => setShowMissionControl(!showMissionControl)} style={styles.missionToggle}><Text style={styles.missionToggleText}>{showMissionControl ? "Steuerung schließen" : "Autopilot-Steuerung öffnen"}</Text></Pressable>{showMissionControl ? <MissionControl /> : null}<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sectionRow} accessibilityLabel="Revenue-OS-Bereiche">{SECTIONS.map((item) => <SectionButton key={item.key} item={item} active={item.key === section} onPress={() => setSection(item.key)} />)}</ScrollView><ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}><GlassCard accent={active.accent} glow={2} style={styles.heroCard}><Text style={styles.heroKicker}>INTEGRIERTES REVENUE-OS</Text><Text style={styles.heroTitle}>Autopilot, Creator und Umsatz in einem System.</Text><Text style={styles.heroText}>Ein konsolidierter Hub: echte Live-Daten, sechs transparente KI-Creator, autonome Entwürfe und messbare Revenue-Loops – ohne Demo-Kennzahlen.</Text></GlassCard><RevenueAutopilotCard />{section === "influencer" ? <InfluencerSection /> : <OtherSection section={section} />}</ScrollView></ScreenContainer><NavDrawer {...navDrawer.drawerProps} /></GlassBackdrop>;
+  return (
+    <GlassBackdrop accent={active.accent}>
+      <ScreenContainer edges={["top", "left", "right"]} containerClassName="bg-transparent" safeAreaClassName="bg-transparent">
+        <View style={styles.topBar}>
+          <NavDrawerButton {...navDrawer.hamburgerProps} tint={glassPalette.cyan} />
+          <View style={styles.titleBlock}>
+            <Text style={styles.eyebrow}>CYBERSARAH · REVENUE OS</Text>
+            <Text style={styles.title}>Umsatz & Creator</Text>
+          </View>
+        </View>
+        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          <RevenueSystemTabs items={SECTIONS} selected={section} onSelect={setSection} />
+          <GlassCard accent={active.accent} glow={1} style={styles.heroCard}>
+            <Text style={[styles.heroKicker, { color: glassPalette[active.accent] }]}>REVENUE OS · AKTIVES SYSTEM</Text>
+            <Text style={styles.heroTitle} accessibilityRole="header">{active.label}</Text>
+            <Text style={styles.heroText}>Live-Daten je Modul. Entwürfe bleiben prüfbar, Veröffentlichungen freigabepflichtig.</Text>
+          </GlassCard>
+          <View style={styles.actions}>
+            <Pressable accessibilityRole="button" accessibilityLabel="AI Influenza Team öffnen"
+              onPress={() => router.push("/(tabs)/ai-influenza-team")}
+              style={[styles.missionToggle, { borderColor: `${glassPalette.magenta}88` }]}>
+              <Text style={[styles.missionToggleText, { color: glassPalette.magenta }]}>AI Influenza Team öffnen</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: showMissionControl }}
+              onPress={() => setShowMissionControl((visible) => !visible)} style={styles.missionToggle}>
+              <Text style={styles.missionToggleText}>{showMissionControl ? "Steuerung schließen" : "Autopilot-Steuerung öffnen"}</Text>
+            </Pressable>
+          </View>
+          {showMissionControl ? <MissionControl /> : null}
+          <RevenueAutopilotCard />
+          {section === "influencer" ? <InfluencerSection /> : <OtherSection section={section} />}
+        </ScrollView>
+      </ScreenContainer>
+      <NavDrawer {...navDrawer.drawerProps} />
+    </GlassBackdrop>
+  );
 }
 
 const styles = StyleSheet.create({
-  missionToggle: { marginHorizontal: 16, minHeight: 48, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: glassSurface.border, borderRadius: 14 },
-  missionToggleText: { color: glassPalette.cyan, fontSize: 14, fontWeight: "700" },
-  missionCard: { gap: 14, marginHorizontal: 16, marginTop: 8 }, missionHeader: { alignItems: "flex-start", flexDirection: "row", gap: 10 }, missionTitle: { color: glassSurface.textPrimary, fontSize: 20, fontWeight: "900", lineHeight: 25, marginTop: 5 }, kpiGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, kpiCard: { backgroundColor: `${glassSurface.border}55`, borderColor: glassSurface.border, borderRadius: 12, borderWidth: 1, minWidth: 104, flexGrow: 1, padding: 10 }, kpiValue: { color: glassPalette.cyan, fontSize: 17, fontWeight: "900" }, kpiLabel: { color: glassSurface.textMuted, fontSize: 9, marginTop: 3 }, commandChips: { flexDirection: "row", flexWrap: "wrap", gap: 7 }, commandChip: { borderColor: `${glassPalette.cyan}66`, borderRadius: 999, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 7 }, commandChipText: { color: glassPalette.cyan, fontSize: 10, fontWeight: "800" }, commandInput: { backgroundColor: `${glassSurface.border}55`, borderColor: `${glassPalette.cyan}55`, borderRadius: 14, borderWidth: 1, color: glassSurface.textPrimary, fontSize: 13, minHeight: 72, padding: 12, textAlignVertical: "top" }, warningText: { color: glassPalette.amber, fontSize: 11, lineHeight: 16 },
-  topBar: { alignItems: "center", flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 8 }, titleBlock: { flex: 1 }, eyebrow: { color: glassPalette.cyan, fontSize: 10, fontWeight: "800", letterSpacing: 1.3 }, title: { color: glassSurface.textPrimary, fontSize: 23, fontWeight: "900", marginTop: 2 }, sectionRow: { gap: 8, paddingHorizontal: 16, paddingVertical: 8 }, sectionButton: { alignItems: "center", borderColor: glassSurface.border, borderRadius: 14, borderWidth: 1, minWidth: 92, paddingHorizontal: 12, paddingVertical: 9 }, sectionIcon: { fontSize: 18, fontWeight: "900" }, sectionLabel: { color: glassSurface.textSecondary, fontSize: 11, fontWeight: "800", marginTop: 4 }, content: { gap: 14, padding: 16, paddingBottom: 40 }, heroCard: { paddingVertical: 20 }, heroKicker: { color: glassPalette.cyan, fontSize: 10, fontWeight: "900", letterSpacing: 1.5 }, heroTitle: { color: glassSurface.textPrimary, fontSize: 24, fontWeight: "900", lineHeight: 29, marginTop: 8 }, heroText: { color: glassSurface.textSecondary, fontSize: 13, lineHeight: 20, marginTop: 8 }, sectionHeading: { alignItems: "flex-start", flexDirection: "row", gap: 10 }, headingCopy: { flex: 1 }, sectionTitle: { color: glassSurface.textPrimary, fontSize: 18, fontWeight: "900" }, sectionDescription: { color: glassSurface.textSecondary, fontSize: 12, lineHeight: 18, marginTop: 3 }, personaRow: { gap: 10, paddingVertical: 4 }, personaCard: { minHeight: 170, padding: 14, width: 168 }, personaName: { color: glassSurface.textPrimary, fontSize: 20, fontWeight: "900", marginTop: 10 }, personaNiche: { fontSize: 12, fontWeight: "800", marginTop: 3 }, personaTone: { color: glassSurface.textSecondary, fontSize: 11, marginTop: 8 }, personaStatus: { color: glassSurface.textMuted, fontSize: 10, lineHeight: 14, marginTop: 12 }, formCard: { gap: 12 }, formHeader: { alignItems: "center", flexDirection: "row", gap: 10 }, detailTitle: { color: glassSurface.textPrimary, fontSize: 16, fontWeight: "900" }, detailText: { color: glassSurface.textSecondary, fontSize: 13, lineHeight: 20 }, disclosure: { color: glassPalette.cyan, fontSize: 11, lineHeight: 17 }, inputLabel: { color: glassSurface.textSecondary, fontSize: 11, fontWeight: "800", letterSpacing: 0.5 }, topicInput: { backgroundColor: `${glassSurface.border}55`, borderColor: glassSurface.border, borderRadius: 12, borderWidth: 1, color: glassSurface.textPrimary, fontSize: 14, minHeight: 86, padding: 12, textAlignVertical: "top" }, platformRow: { gap: 8 }, platformPill: { borderColor: glassSurface.border, borderRadius: 999, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8 }, platformText: { color: glassSurface.textSecondary, fontSize: 11, fontWeight: "800" }, errorText: { color: glassPalette.red, fontSize: 12 }, resultBox: { backgroundColor: `${glassPalette.green}10`, borderColor: `${glassPalette.green}55`, borderRadius: 12, borderWidth: 1, gap: 8, padding: 12 }, resultHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" }, resultTitle: { color: glassPalette.green, fontSize: 14, fontWeight: "900" }, resultText: { color: glassSurface.textPrimary, fontSize: 14, lineHeight: 21 }, resultNote: { color: glassSurface.textMuted, fontSize: 10 }, featureCard: { gap: 16 }, featureHeader: { alignItems: "center", flexDirection: "row", gap: 12 }, featureTitle: { color: glassSurface.textPrimary, fontSize: 21, fontWeight: "900" }, featureSubtitle: { color: glassSurface.textSecondary, fontSize: 12, marginTop: 2 }, metricRow: { flexDirection: "row", gap: 8 }, metric: { backgroundColor: `${glassSurface.border}55`, borderRadius: 12, flex: 1, padding: 10 }, metricValue: { color: glassSurface.textPrimary, fontSize: 16, fontWeight: "900" }, metricLabel: { color: glassSurface.textMuted, fontSize: 10, marginTop: 3 },
+  actions: { gap: 8 },
+  missionToggle: { paddingHorizontal: 12, paddingVertical: 8, minHeight: 48, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: glassSurface.border, borderRadius: 14 },
+  missionToggleText: { textAlign: "center", color: glassPalette.cyan, fontSize: 14, fontWeight: "700" },
+  missionCard: { gap: 14 }, missionHeader: { alignItems: "flex-start", flexDirection: "row", gap: 10 }, missionTitle: { color: glassSurface.textPrimary, fontSize: 20, fontWeight: "900", lineHeight: 25, marginTop: 5 }, kpiGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, kpiCard: { backgroundColor: `${glassSurface.border}55`, borderColor: glassSurface.border, borderRadius: 12, borderWidth: 1, minWidth: 104, flexGrow: 1, padding: 10 }, kpiValue: { color: glassPalette.cyan, fontSize: 17, fontWeight: "900" }, kpiLabel: { color: glassSurface.textMuted, fontSize: 9, marginTop: 3 }, commandChips: { flexDirection: "row", flexWrap: "wrap", gap: 7 }, commandChip: { borderColor: `${glassPalette.cyan}66`, borderRadius: 999, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 7 }, commandChipText: { color: glassPalette.cyan, fontSize: 10, fontWeight: "800" }, commandInput: { backgroundColor: `${glassSurface.border}55`, borderColor: `${glassPalette.cyan}55`, borderRadius: 14, borderWidth: 1, color: glassSurface.textPrimary, fontSize: 13, minHeight: 72, padding: 12, textAlignVertical: "top" }, warningText: { color: glassPalette.amber, fontSize: 11, lineHeight: 16 },
+  topBar: { alignItems: "center", flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 8 }, titleBlock: { flex: 1 }, eyebrow: { color: glassPalette.cyan, fontSize: 10, fontWeight: "800", letterSpacing: 1.3 }, title: { color: glassSurface.textPrimary, fontSize: 23, fontWeight: "900", marginTop: 2 }, content: { gap: 14, padding: 16, paddingBottom: 40 }, heroCard: { paddingVertical: 20 }, heroKicker: { color: glassPalette.cyan, fontSize: 10, fontWeight: "900", letterSpacing: 1.5 }, heroTitle: { color: glassSurface.textPrimary, fontSize: 24, fontWeight: "900", lineHeight: 29, marginTop: 8 }, heroText: { color: glassSurface.textSecondary, fontSize: 13, lineHeight: 20, marginTop: 8 }, sectionHeading: { alignItems: "flex-start", flexDirection: "row", gap: 10 }, headingCopy: { flex: 1 }, sectionTitle: { color: glassSurface.textPrimary, fontSize: 18, fontWeight: "900" }, sectionDescription: { color: glassSurface.textSecondary, fontSize: 12, lineHeight: 18, marginTop: 3 }, personaRow: { gap: 10, paddingVertical: 4 }, personaCard: { minHeight: 170, padding: 14, width: 168 }, personaName: { color: glassSurface.textPrimary, fontSize: 20, fontWeight: "900", marginTop: 10 }, personaNiche: { fontSize: 12, fontWeight: "800", marginTop: 3 }, personaTone: { color: glassSurface.textSecondary, fontSize: 11, marginTop: 8 }, personaStatus: { color: glassSurface.textMuted, fontSize: 10, lineHeight: 14, marginTop: 12 }, formCard: { gap: 12 }, formHeader: { alignItems: "center", flexDirection: "row", gap: 10 }, detailTitle: { color: glassSurface.textPrimary, fontSize: 16, fontWeight: "900" }, detailText: { color: glassSurface.textSecondary, fontSize: 13, lineHeight: 20 }, disclosure: { color: glassPalette.cyan, fontSize: 11, lineHeight: 17 }, inputLabel: { color: glassSurface.textSecondary, fontSize: 11, fontWeight: "800", letterSpacing: 0.5 }, topicInput: { backgroundColor: `${glassSurface.border}55`, borderColor: glassSurface.border, borderRadius: 12, borderWidth: 1, color: glassSurface.textPrimary, fontSize: 14, minHeight: 86, padding: 12, textAlignVertical: "top" }, platformRow: { gap: 8 }, platformPill: { borderColor: glassSurface.border, borderRadius: 999, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8 }, platformText: { color: glassSurface.textSecondary, fontSize: 11, fontWeight: "800" }, errorText: { color: glassPalette.red, fontSize: 12 }, resultBox: { backgroundColor: `${glassPalette.green}10`, borderColor: `${glassPalette.green}55`, borderRadius: 12, borderWidth: 1, gap: 8, padding: 12 }, resultHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" }, resultTitle: { color: glassPalette.green, fontSize: 14, fontWeight: "900" }, resultText: { color: glassSurface.textPrimary, fontSize: 14, lineHeight: 21 }, resultNote: { color: glassSurface.textMuted, fontSize: 10 }, featureCard: { gap: 16 }, featureHeader: { alignItems: "center", flexDirection: "row", gap: 12 }, featureTitle: { color: glassSurface.textPrimary, fontSize: 21, fontWeight: "900" }, featureSubtitle: { color: glassSurface.textSecondary, fontSize: 12, marginTop: 2 }, metricRow: { flexDirection: "row", gap: 8 }, metric: { backgroundColor: `${glassSurface.border}55`, borderRadius: 12, flex: 1, padding: 10 }, metricValue: { color: glassSurface.textPrimary, fontSize: 16, fontWeight: "900" }, metricLabel: { color: glassSurface.textMuted, fontSize: 10, marginTop: 3 },
 });

@@ -1,5 +1,6 @@
 import { router, Tabs, useGlobalSearchParams } from "expo-router";
 import { useEffect } from "react";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useOnboarding } from "@/hooks/use-onboarding";
 import { accountOfferPath, requestedOffer } from "@/lib/offer-navigation";
@@ -48,7 +49,9 @@ export default function TabLayout() {
       router.replace(route);
     }
   }, [gatePhase, selectedOffer]);
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
+  const { bottom } = useSafeAreaInsets();
+  const tabBarBottomPadding = Math.max(8, bottom);
   const wide = Platform.OS === "web" && isWideViewport(width);
 
   return (
@@ -64,7 +67,7 @@ export default function TabLayout() {
         tabBarLabelStyle: { fontSize: 11, fontWeight: "700", letterSpacing: 0 },
         tabBarItemStyle: { flex: 1, minWidth: 0 },
         tabBarIconStyle: { height: 24 },
-        tabBarStyle: wide ? { display: "none" } : { backgroundColor: glass.glassSurface.card, borderTopColor: glass.glassSurface.border, borderTopWidth: 1, height: 72, paddingTop: 8, paddingBottom: 10 },
+        tabBarStyle: wide ? { display: "none" } : { backgroundColor: glass.glassSurface.card, borderTopColor: glass.glassSurface.border, borderTopWidth: 1, height: 64 + tabBarBottomPadding + Math.ceil(16 * Math.max(0, fontScale - 1)), paddingTop: 7, paddingBottom: tabBarBottomPadding },
       }}
     >
         <Tabs.Screen
@@ -100,6 +103,7 @@ export default function TabLayout() {
           name="revenue-os"
           options={{
             title: CYBERSARAH_ASSET_PACK.navigation[1].label,
+            tabBarAccessibilityLabel: "Umsatz und Systeme",
             tabBarIcon: ({ color, focused }) => (
               <GlassTabIcon focused={focused} accent="green"><IconSymbol size={22} name="chart.bar.fill" color={color} /></GlassTabIcon>
             ),
@@ -261,6 +265,7 @@ export default function TabLayout() {
           name="account"
           options={{
             title: CYBERSARAH_ASSET_PACK.navigation[4].label,
+            tabBarAccessibilityLabel: "Konto und Einstellungen",
             tabBarIcon: ({ color, focused }) => (
               <GlassTabIcon focused={focused} accent="cyan"><IconSymbol size={22} name="person.crop.circle" color={color} /></GlassTabIcon>
             ),

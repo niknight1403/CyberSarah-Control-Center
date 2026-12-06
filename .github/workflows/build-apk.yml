@@ -214,21 +214,26 @@ jobs:
           path: android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
 
-      - name: APKs umbenennen und Release veroeffentlichen
+      - name: APKs, AAB und Web-Paket veroeffentlichen
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.VERSION }}
         run: |
+          set -euo pipefail
           cp android/app/build/outputs/apk/debug/app-debug.apk \
             "CyberSarah-ControlCenter-v${VERSION}-dev.apk"
           cp android/app/build/outputs/apk/release/app-release.apk \
             "CyberSarah-ControlCenter-v${VERSION}-admin.apk"
           cp android/app/build/outputs/bundle/release/app-release.aab \
             "CyberSarah-ControlCenter-v${VERSION}-release.aab"
+          WEB_ZIP="CyberSarah-ControlCenter-v${VERSION}-web.zip"
+          test -s web-dist/index.html
+          (cd web-dist && zip -qr "../$WEB_ZIP" .)
+          unzip -tq "$WEB_ZIP"
           sha256sum \
             "CyberSarah-ControlCenter-v${VERSION}-dev.apk" \
             "CyberSarah-ControlCenter-v${VERSION}-admin.apk" \
-            "CyberSarah-ControlCenter-v${VERSION}-release.aab" \
+            "CyberSarah-ControlCenter-v${VERSION}-release.aab" "$WEB_ZIP" \
             > "CyberSarah-ControlCenter-v${VERSION}-SHA256SUMS.txt"
           sha256sum --check "CyberSarah-ControlCenter-v${VERSION}-SHA256SUMS.txt"
           # Sprint 89: fail-closed evidence that these EXACT artifacts were
@@ -249,12 +254,13 @@ jobs:
           - v${VERSION}-admin.apk — ADMIN: Release-signiert, voller
             Funktionsumfang ohne Entwicklungsanzeigen (bessere Bedienung
             und Optik). Empfohlene APK fuer die taegliche Nutzung.
-          Web-Export der CyberSarah-App als Android-Wrapper (com.cybersarah.controlcenter).
+          Separates Web-ZIP: statischer App-Export; benötigt das bestehende Backend.
+          Android-Paket: com.cybersarah.controlcenter.
           Installation (APK): Unbekannte Quellen erlauben und die APK oeffnen.
-          Release-Manifest: verifizierte APK-Zertifikatsfingerprints, SHA-256 der\n          drei Binärartefakte, unveränderte Git-Revision und Actions-Run-ID.\n          Play-Store-Upload: das signierte AAB (jarsigner-verifiziert, Admin-
+          Release-Manifest: verifizierte APK-Zertifikatsfingerprints, SHA-256 der\n          drei Android-Binärartefakte, unveränderte Git-Revision und Actions-Run-ID.\n          Play-Store-Upload: das signierte AAB (jarsigner-verifiziert, Admin-
           Variante) direkt in der Play Console hochladen — siehe
           docs/PLAY_STORE_SUBMISSION_GUIDE.md und docs/APK_VARIANTEN.md."
-          RELEASE_FILES="CyberSarah-ControlCenter-v${VERSION}-dev.apk CyberSarah-ControlCenter-v${VERSION}-admin.apk CyberSarah-ControlCenter-v${VERSION}-release.aab CyberSarah-ControlCenter-v${VERSION}-manifest.json CyberSarah-ControlCenter-v${VERSION}-SHA256SUMS.txt"
+          RELEASE_FILES="CyberSarah-ControlCenter-v${VERSION}-dev.apk CyberSarah-ControlCenter-v${VERSION}-admin.apk CyberSarah-ControlCenter-v${VERSION}-release.aab CyberSarah-ControlCenter-v${VERSION}-manifest.json CyberSarah-ControlCenter-v${VERSION}-SHA256SUMS.txt ${WEB_ZIP}"
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" $RELEASE_FILES --clobber
           else
