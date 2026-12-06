@@ -3,7 +3,7 @@
  */
 import { useGlassTheme, type RuntimeGlassTheme } from "@/lib/design/future-glass-runtime";
 import { useMemo } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Link } from "expo-router";
 
 import { useStudioSettings } from "@/lib/studio-settings";
@@ -28,6 +28,20 @@ export default function PluginsScreen() {
     retry: false,
     refetchInterval: 60_000,
   });
+
+  const route = trpc.capabilityCatalog.freeRouteStatus.useQuery(undefined, {
+    enabled: me.data?.role === "admin", retry: false, refetchInterval: 60_000,
+  });
+  const checkRoute = trpc.capabilityCatalog.checkFreeRoute.useMutation({
+    onSuccess: () => { void route.refetch(); },
+  });
+  const routeStatus = route.data?.status;
+  const routeLabels = {
+    not_configured: "Nicht konfiguriert", invalid_configuration: "Konfiguration ungültig",
+    not_checked: "Noch nicht geprüft", verified: "Chat und Werkzeugaufruf verifiziert",
+    chat_only: "Chat bestätigt, Werkzeugaufruf nicht bestätigt", unavailable: "Gratis-Route nicht nutzbar",
+    stale: "Letzter Nachweis ist veraltet",
+  } as const;
 
   const plugins = [
     {
@@ -108,6 +122,18 @@ export default function PluginsScreen() {
       {me.data?.role === "admin" ? (
         <>
           <DrawerCard accent={`${glass.glassPalette.cyan}55`}>
+            <DrawerCardTitle>Free Route Hunter</DrawerCardTitle>
+            <DrawerBodyText>{routeStatus ? routeLabels[routeStatus] : route.isError ? "Status nicht erreichbar." : "Status wird geladen …"}</DrawerBodyText>
+            {route.data?.checkedAt ? <DrawerBodyText>Letzte Prüfung: {new Date(route.data.checkedAt).toLocaleString("de-DE")}</DrawerBodyText> : null}
+            <DrawerBodyText>Die Prüfung schickt nur einen synthetischen Test. Sie ändert keine produktive Routenwahl.</DrawerBodyText>
+            {routeStatus && routeStatus !== "not_configured" && routeStatus !== "invalid_configuration" ? (
+              <Pressable accessibilityRole="button" disabled={checkRoute.isPending} onPress={() => checkRoute.mutate()} style={styles.probeButton}>
+                <Text style={styles.hintLink}>{checkRoute.isPending ? "Prüfung läuft …" : "Gratis-Route prüfen"}</Text>
+              </Pressable>
+            ) : null}
+            {checkRoute.isError ? <DrawerBodyText>Prüfung konnte nicht gestartet werden.</DrawerBodyText> : null}
+          </DrawerCard>
+          <DrawerCard accent={`${glass.glassPalette.cyan}55`}>
             <DrawerCardTitle>Capability-Katalog · Administrator</DrawerCardTitle>
             <DrawerBodyText>
               {capabilityCatalog.data
@@ -157,6 +183,7 @@ function createStyles(glass: RuntimeGlassTheme) {
     badgeText: { fontSize: 9, fontWeight: "800", letterSpacing: 0.4 },
     pluginDetail: { color: glass.glassSurface.textSecondary, fontSize: 11, lineHeight: 16, marginTop: 6 },
     hint: { color: glass.glassSurface.textSecondary, fontSize: 10, lineHeight: 15, marginTop: 8 },
+    probeButton: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start", paddingHorizontal: 8 },
     hintLink: { color: glass.glassPalette.cyan, fontWeight: "700" },
   });
 }

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LiveProbeReport } from "../server/integrations/live-probe-service";
 
+import { capabilityCatalogRouter } from "../server/capability-catalog-router";
 import { createIntegrationHealthRouter } from "../server/integration-health-router";
 import { router } from "../server/_core/trpc";
 
@@ -16,6 +17,7 @@ const mocks = {
  */
 function testRouter() {
   return router({
+    capabilityCatalog: capabilityCatalogRouter,
     integrationHealth: createIntegrationHealthRouter({
       probes: mocks.getLiveProbes as never,
       resetCache: mocks.resetLiveProbeCache,
@@ -106,10 +108,10 @@ describe("integrationHealth-Router", () => {
     expect(meta.overall).toBe("pass");
   });
 
-  it("reicht force an den Service durch", async () => {
+  it("verhindert einen Cache-Bypass durch normale Nutzer", async () => {
     const caller = testRouter().createCaller(context("user"));
     await caller.integrationHealth.status({ force: true });
-    expect(mocks.getLiveProbes).toHaveBeenCalledWith({ force: true });
+    expect(mocks.getLiveProbes).toHaveBeenCalledWith({ force: false });
   });
 
   it("erlaubt den erzwungenen Lauf nur Admins", async () => {
@@ -143,5 +145,16 @@ describe("integrationHealth-Router", () => {
     const caller = testRouter().createCaller(context("user"));
     const result = await caller.integrationHealth.issues();
     expect(result).toMatchObject({ count: 0, overall: "pass" });
+  });
+});
+
+describe("Free Route Hunter Admin-Grenze", () => {
+  it.each(["user", null] as const)("sperrt Status und Prüfung für %s", async (role) => {
+    const caller = testRouter().createCaller(context(role));
+    const code = "FORBIDDEN";
+    for (const invoke of [
+      () => caller.capabilityCatalog.freeRouteStatus(),
+      () => caller.capabilityCatalog.checkFreeRoute(),
+    ]) await expect(invoke()).rejects.toMatchObject({ code });
   });
 });

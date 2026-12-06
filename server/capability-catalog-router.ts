@@ -1,8 +1,11 @@
 import { adminProcedure, router } from "./_core/trpc";
+import { freeRouteEvidence } from "./integrations/free-route-evidence";
 import { getCapabilityCatalog, summarizeCapabilityCatalog } from "../lib/capability-catalog";
 
 /** Admin-only inventory. Never returns secret values or marks env presence as live health. */
 export const capabilityCatalogRouter = router({
+  freeRouteStatus: adminProcedure.query(() => freeRouteEvidence.status()),
+  checkFreeRoute: adminProcedure.mutation(() => freeRouteEvidence.check()),
   list: adminProcedure.query(() => {
     const capabilities = getCapabilityCatalog();
     return {

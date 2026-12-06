@@ -51,12 +51,25 @@ jobs:
           chmod +x android/gradlew
           cd android
           ./gradlew assembleDebug --no-daemon --stacktrace
-      - name: Validate APK exists
-        run: test -s android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Verify debug signature and attach provenance
+        working-directory: android/app/build/outputs/apk/debug
+        run: |
+          set -euo pipefail
+          test -s app-debug.apk
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
+          SIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$SIGNER"
+          "$SIGNER" verify --verbose app-debug.apk
+          sha256sum app-debug.apk > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          printf 'commit=%s\nworkflow_run=%s\nvariant=debug\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > BUILD-PROVENANCE.txt
       - name: Upload installable debug APK
         uses: actions/upload-artifact@v4
         with:
           name: CyberSarah-debug-apk-${{ github.sha }}
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/debug/SHA256SUMS.txt
+            android/app/build/outputs/apk/debug/BUILD-PROVENANCE.txt
           if-no-files-found: error
           retention-days: 30

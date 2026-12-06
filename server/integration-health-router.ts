@@ -70,8 +70,8 @@ export function createIntegrationHealthRouter(deps: IntegrationHealthDeps = {}) 
         })
         .optional(),
     )
-    .query(async ({ input }) => {
-      const report = await probes({ force: input?.force ?? false });
+    .query(async ({ input, ctx }) => {
+      const report = await probes({ force: ctx.user.role === "admin" && input?.force === true });
       return shapeReport(report, input?.provider);
     }),
 
