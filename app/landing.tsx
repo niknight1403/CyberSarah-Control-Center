@@ -16,7 +16,7 @@ import { GlassCard, StatusChip } from "@/components/glass/glass-primitives";
 import { ScreenContainer } from "@/components/screen-container";
 import { LegalFooter } from "@/components/legal/legal-footer";
 import { trpc } from "@/lib/trpc";
-import { buildTierPresentations, checkoutAvailability } from "@/lib/pricing-logic";
+import { accountOfferPath } from "@/lib/offer-navigation";
 import { glassPalette, glassSurface } from "@/lib/design/future-glass";
 
 const FEATURES: readonly { title: string; detail: string }[] = [
@@ -27,7 +27,7 @@ const FEATURES: readonly { title: string; detail: string }[] = [
 
 export default function LandingScreen() {
   const styles = useMemo(() => createStyles(), []);
-  const tiers = useMemo(() => buildTierPresentations(process.env as unknown as Record<string, string | undefined>), []);
+  const catalog = trpc.billing.publicOffers.useQuery(undefined, { retry: false, staleTime: 60_000 });
   const trackView = trpc.analytics.track.useMutation();
   useEffect(() => {
     trackView.mutate({ kind: "landing_view" }, { onError: () => undefined });
@@ -55,9 +55,17 @@ export default function LandingScreen() {
             ))}
           </View>
 
+          <Pressable accessibilityRole="link" onPress={() => router.push("/ai-influenza")} style={styles.cta}>
+            <Text style={styles.ctaText}>Für Marken und Creator: AI Influenza Team ansehen</Text>
+          </Pressable>
           <Text style={styles.sectionTitle}>Preise</Text>
-          {tiers.map((tier) => {
-            const availability = checkoutAvailability(tier.tier, process.env as unknown as Record<string, string | undefined>);
+          {catalog.isPending ? <Text style={styles.body}>Der Angebotskatalog wird geladen …</Text> : null}
+          {catalog.isError ? (
+            <Pressable accessibilityRole="button" onPress={() => void catalog.refetch()} style={styles.cta}>
+              <Text style={styles.ctaText}>Katalog nicht erreichbar. Erneut versuchen.</Text>
+            </Pressable>
+          ) : null}
+          {(catalog.isError ? [] : catalog.data?.offers ?? []).map((tier) => {
             return (
               <GlassCard key={tier.tier} accent={tier.recommended ? "purple" : "blue"} style={styles.card}>
                 <View style={styles.tierHeader}>
@@ -69,14 +77,16 @@ export default function LandingScreen() {
                 <Text style={styles.limit}>Nicht enthalten: {tier.limitations.join(", ")}</Text>
                 <Pressable
                   accessibilityLabel={`${tier.label} wählen`}
-                  style={availability.checkoutable ? styles.cta : styles.ctaDisabled}
-                  onPress={() => router.push("/(tabs)/account")}
+                  accessibilityRole="button"
+                  disabled={!tier.checkoutConfigured}
+                  style={tier.checkoutConfigured ? styles.cta : styles.ctaDisabled}
+                  onPress={() => router.push({ pathname: "/login", params: { next: accountOfferPath(tier.tier) } })}
                 >
-                  <Text style={availability.checkoutable ? styles.ctaText : styles.ctaTextDisabled}>
-                    {availability.checkoutable ? `${tier.label} wählen` : "Checkout noch nicht verfügbar"}
+                  <Text style={tier.checkoutConfigured ? styles.ctaText : styles.ctaTextDisabled}>
+                    {tier.checkoutConfigured ? `${tier.label} wählen` : "Checkout noch nicht verfügbar"}
                   </Text>
                 </Pressable>
-                {!availability.checkoutable && <Text style={styles.limit}>{availability.reason}</Text>}
+                {tier.checkoutConfigured ? <Text style={styles.limit}>Weiter zur Anmeldung. Kauf erst nach Bestätigung im Checkout.</Text> : null}
               </GlassCard>
             );
           })}

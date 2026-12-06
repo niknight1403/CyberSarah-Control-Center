@@ -10,9 +10,12 @@ import {
   listUserInvoices,
 } from "./billing";
 import { SUBSCRIPTION_TIERS } from "../lib/subscription-tiers-logic";
-import { protectedProcedure, router } from "./_core/trpc";
+import { publicOfferCatalog, revenueLaunchChecklist } from "./public-offer-catalog";
+import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
 
 export const billingRouter = router({
+  publicOffers: publicProcedure.query(() => publicOfferCatalog(process.env)),
+  launchChecklist: adminProcedure.query(() => revenueLaunchChecklist(process.env)),
   status: protectedProcedure.query(async ({ ctx }) => {
     try {
       return await getBillingOverview({
