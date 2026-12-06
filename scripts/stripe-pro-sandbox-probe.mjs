@@ -164,11 +164,21 @@ try {
   if (itemIndex >= 0) cleanup.splice(itemIndex, 1);
   await deliver(eventId + '_deleted', 'customer.subscription.deleted', ended, created + 1);
   const canceled = await getBillingOverview(user);
-  if (canceled.tierActive || canceled.entitlements.includes('agent') || !canceled.entitlements.includes('chat')) {
-    throw new Error('Cancellation did not revoke exactly the paid functions');
+  const endMs = canceled.subscription?.currentPeriodEnd?.getTime();
+  if (canceled.subscription?.status !== 'canceled' || !Number.isFinite(endMs) || endMs <= Date.now() ||
+      !canceled.tierActive || !canceled.entitlements.includes('agent')) {
+    throw new Error('Canceled subscription did not preserve the already paid term');
   }
-  console.log('PASS: Cancellation revoked Pro and kept free chat access.');
-
+  console.log('PASS: Canceled sandbox subscription retains Pro through the paid term.');
+  const realNow = Date.now;
+  try {
+    Date.now = () => endMs + 1;
+    const expired = await getBillingOverview(user);
+    if (expired.tierActive || expired.entitlements.includes('agent') || !expired.entitlements.includes('chat')) {
+      throw new Error('End of the paid term must revoke only Pro features');
+    }
+  } finally { Date.now = realNow; }
+  console.log('PASS: Advancing the local test clock past the paid term removes Pro and keeps free chat.');
 
 } catch (error) {
   const message = error instanceof Error ? error.message : '';
