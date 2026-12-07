@@ -1,0 +1,24 @@
+# Separate Blueprint, intentionally not the repository's root render.yaml.
+services:
+  - type: web
+    name: cybersarah-protected-revenue-bridge
+    runtime: node
+    plan: free
+    rootDir: modules/revenue-os
+    autoDeployTrigger: "off"
+    buildCommand: corepack pnpm install --frozen-lockfile --filter @workspace/api-server... && corepack pnpm --filter @workspace/api-server build:integration
+    startCommand: node artifacts/api-server/dist/integration-server.mjs
+    healthCheckPath: /api/healthz
+    envVars:
+      - key: NODE_VERSION
+        value: 22.22.0
+      - key: NODE_ENV
+        value: production
+      - key: REVENUE_OS_INTEGRATION_ONLY
+        value: "1"
+      - key: REVENUE_OS_INTEGRATION_HOSTED
+        value: "1"
+      - key: REVENUE_OS_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
