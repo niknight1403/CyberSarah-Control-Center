@@ -32,6 +32,8 @@ export default function AiInfluenzaTeamScreen(){
   const leads=trpc.aiInfluenzaTeam.leadPipeline.useQuery(undefined,{enabled:isAdmin,retry:false,refetchInterval:60_000});
   const profit=trpc.aiInfluenzaTeam.profit.useQuery({windowDays:30},{enabled:isAdmin,retry:false,refetchInterval:60_000});
   const agents=trpc.aiInfluenzaTeam.agents.useQuery(undefined,{enabled:isAdmin,retry:false});
+  const pilotReview=trpc.aiInfluenzaTeam.growthPilotReview.useQuery(undefined,{enabled:isAdmin,retry:false});
+  const [growthOnly,setGrowthOnly]=useState(false);
   const introRequests=trpc.aiInfluenzaTeam.introRequests.useQuery({limit:20},{enabled:isAdmin,retry:false,refetchInterval:60_000});
   const weekly=trpc.aiInfluenzaTeam.weeklyKpis.useQuery({weeks:8},{enabled:isAdmin,retry:false,refetchInterval:60_000});
   const priority=trpc.aiInfluenzaTeam.leadPriority.useQuery(undefined,{enabled:isAdmin,retry:false,refetchInterval:60_000});
@@ -48,6 +50,7 @@ export default function AiInfluenzaTeamScreen(){
   const portal=trpc.aiInfluenzaTeam.portal.useMutation({
     onSuccess:result=>{void Linking.openURL(result.url);},
   });
+  const visibleRequests=(introRequests.data?.requests??[]).filter(request=>!growthOnly || request.packageId==="growth");
   const packages=useMemo(()=>catalog.data?.packages??[],[catalog.data]);
   // Kommt der Besucher von der Verkaufsseite, ist sein Paket schon gewaehlt.
   const navParams=useLocalSearchParams<{package?:string}>();
@@ -197,7 +200,13 @@ export default function AiInfluenzaTeamScreen(){
           <GlassCard accent="magenta" style={s.card}>
             <Text style={s.sectionTitle}>Erstgespräche von der Verkaufsseite</Text>
             <Text style={s.copy}>{introRequests.data?`${introRequests.data.summary.open} offen · ${introRequests.data.summary.handled} erledigt · ${introRequests.data.summary.total} gesamt`:"Anfragen werden geladen …"}</Text>
-            {(introRequests.data?.requests??[]).slice(0,5).map(request=><View key={request.id} style={s.agent}>
+            <GlowButton
+              label={growthOnly?"Alle Anfragen anzeigen":"Nur Growth-Pilot anzeigen"}
+              accent="cyan" variant="secondary" onPress={()=>setGrowthOnly(current=>!current)}
+            />
+            {growthOnly && introRequests.data && visibleRequests.length===0
+              ? <Text style={s.notice}>Unter den zuletzt geladenen Anfragen ist kein Growth-Pilot.</Text> : null}
+            {visibleRequests.slice(0,5).map(request=><View key={request.id} style={s.agent}>
               <Text style={s.agentName}>{request.name} · {request.company}</Text>
               <Text style={s.line}>{request.email} · Paket: {request.packageLabel} · Wunsch: {request.preferredWindowLabel}</Text>
               {request.goal?<Text style={s.line}>{request.goal}</Text>:null}
@@ -212,6 +221,16 @@ export default function AiInfluenzaTeamScreen(){
             </View>)}
             {introRequests.data&&introRequests.data.requests.length===0?<Text style={s.notice}>Noch keine Anfrage über die Verkaufsseite. Ein Eintrag entsteht nur durch eine echte Anfrage.</Text>:null}
             {introRequests.error?<Text style={s.error}>{introRequests.error.message}</Text>:null}
+          </GlassCard>
+
+          <GlassCard accent="cyan" style={s.card}>
+            <Text style={s.sectionTitle}>Growth-Pilot · Interne Abnahme</Text>
+            {pilotReview.isPending ? <Text style={s.notice}>Checkliste wird geladen …</Text> : null}
+            {pilotReview.error ? <Text style={s.error}>Die interne Checkliste konnte nicht geladen werden.</Text> : null}
+            {pilotReview.data?.steps.map(step => <View key={step.id} style={s.agent}>
+              <Text style={s.agentName}>{step.title}</Text>
+              <Text style={s.line}>{step.detail}</Text>
+            </View>)}
           </GlassCard>
 
           {activeView.id==="agents"?<GlassCard accent="purple" style={s.card}>

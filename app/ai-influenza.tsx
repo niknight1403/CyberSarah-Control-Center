@@ -39,6 +39,7 @@ import {
   AI_INFLUENZA_PACKAGES,
   type AiInfluenzaPackageId,
 } from "@/lib/ai-influenza-team-logic";
+import { getApiBaseUrl } from "@/constants/oauth";
 import { LegalFooter } from "@/components/legal/legal-footer";
 import { glassDepth, glassPalette, glassRadii, glassSurface } from "@/lib/design/future-glass";
 import { trpc } from "@/lib/trpc";
@@ -78,6 +79,15 @@ export default function AiInfluenzaVerkaufsseite() {
     }
   };
   const [checkoutError, setCheckoutError] = useState("");
+  const [briefError, setBriefError] = useState("");
+  async function openPilotBrief() {
+    setBriefError("");
+    try {
+      await Linking.openURL(`${getApiBaseUrl()}/growth-pilot.pdf`);
+    } catch {
+      setBriefError("Das Leistungsblatt konnte nicht geöffnet werden. Bitte versuche es erneut.");
+    }
+  }
   const guestCheckout = trpc.aiInfluenzaTeam.guestCheckout.useMutation();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -180,6 +190,10 @@ export default function AiInfluenzaVerkaufsseite() {
                   disabled={packageId === "starter" && guestCheckout.isPending}
                   onPress={() => packageId === "starter" ? void startGuestCheckout("starter") : chooseInquiry(packageId)}
                 />
+                {pilot ? <>
+                  <GlowButton label="Leistungsblatt als PDF" accent="cyan" variant="secondary" onPress={() => void openPilotBrief()} />
+                  {briefError ? <Text style={styles.error} accessibilityRole="alert">{briefError}</Text> : null}
+                </> : null}
               </GlassCard>
             );
           })}
