@@ -3,9 +3,11 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 
 const script = resolve("scripts/android-release-preflight.ts");
-const tsxExecutable = resolve("node_modules/.bin/tsx");
+// Load TypeScript in-process; this fixture does not need the tsx CLI IPC server.
+const tsxLoader = createRequire(import.meta.url).resolve("tsx");
 
 function runFixture(extraEnv: Record<string, string> = {}, withWrongPackage = false) {
   const root = mkdtempSync(join(tmpdir(), "cs-android-preflight-"));
@@ -20,7 +22,7 @@ function runFixture(extraEnv: Record<string, string> = {}, withWrongPackage = fa
     writeFileSync(join(root, "android/app/src/main/AndroidManifest.xml"),
       '<manifest><activity android:exported="true"/><uses-permission android:name="android.permission.INTERNET"/></manifest>');
 
-    return spawnSync(tsxExecutable, [script, "2.7.2"], {
+    return spawnSync(process.execPath, ["--import", tsxLoader, script, "2.7.2"], {
       cwd: root, encoding: "utf8", timeout: 15_000,
       env: { ...process.env, ANDROID_RELEASE_REQUIRE_SIGNING: "0", ...extraEnv },
     });

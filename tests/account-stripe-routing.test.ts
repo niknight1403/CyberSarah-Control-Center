@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import type Stripe from "stripe";
 
 const mocks = vi.hoisted(() => ({
@@ -19,6 +19,10 @@ vi.mock("../server/ai-influenza-stripe-sync", () => ({
 }));
 
 describe("separate Stripe account and service subscription flows", () => {
+  beforeAll(() => {
+    // The full suite shares workers: reload billing after installing this file's mocks.
+    vi.resetModules();
+  });
   it("writes an AI-service event only to the AI-service sync even with account metadata", async () => {
     const { syncStripeSubscription } = await import("../server/billing");
     const ai = { metadata: { businessUnit: "ai-influenza-team", cyberSarahUserId: "8" } } as unknown as Stripe.Subscription;
