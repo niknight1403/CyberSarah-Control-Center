@@ -32,6 +32,8 @@ import {aiInfluenzaDeliveryPlan,aiInfluenzaDeliveryStatus,aiInfluenzaOrderLaunch
 import {aiInfluenzaCustomerReport,aiInfluenzaProfitOverview,recordAiInfluenzaCost} from "./ai-influenza-profit-service";
 import {createAiInfluenzaIntroRequest,listAiInfluenzaIntroRequests,markAiInfluenzaIntroRequestHandled} from "./ai-influenza-intro-request-service";
 
+import { GROWTH_PILOT_REVIEW } from "./growth-pilot-review";
+
 const packageId=z.enum(AI_INFLUENZA_PACKAGE_IDS);
 
 export const aiInfluenzaTeamRouter=router({
@@ -60,6 +62,7 @@ export const aiInfluenzaTeamRouter=router({
     try{return await createAiInfluenzaIntroRequest(input);}
     catch(error){throw new TRPCError({code:"PRECONDITION_FAILED",message:error instanceof Error?error.message:"Anfrage konnte nicht gespeichert werden."});}
   }),
+  growthPilotReview:adminProcedure.query(() => GROWTH_PILOT_REVIEW),
   introRequests:adminProcedure.input(z.object({limit:z.number().int().min(1).max(200).default(50)}).optional())
     .query(({input})=>listAiInfluenzaIntroRequests(input?.limit??50)),
   markIntroRequestHandled:adminProcedure.input(z.object({
