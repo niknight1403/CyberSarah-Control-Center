@@ -25,7 +25,8 @@ import { provisionGuestAccountAfterPurchase } from "./guest-checkout-service";
 import { CONVERSION_EVENT_TYPES, recordConversionEvent } from "./conversion-tracking";
 import { refundCreditsForCharge } from "./credit-ledger";
 import { findCreditPack, stripePriceIdFor } from "../lib/pricing-config";
-import { buildGuestCheckoutMetadata } from "../lib/guest-checkout-logic";
+import { matchesAiInfluenzaAdvertisedPrice } from "./ai-influenza-public-sales";
+import { buildGuestCheckoutMetadata, hasPaidAiInfluenzaGuestCheckout } from "../lib/guest-checkout-logic";
 import {buildAiInfluenzaStripeLineItem,type AiInfluenzaPackageId} from "../lib/ai-influenza-team-logic";
 import {recordAiInfluenzaInvoice,syncAiInfluenzaSubscription} from "./ai-influenza-stripe-sync";
 
@@ -409,16 +410,16 @@ async function bookCheckoutEvent(event: Stripe.Event): Promise<void> {
   // die Session die openId, und die Freischaltung findet ihr Konto.
   let guestOpenId: string | null = null;
   let guestUserId: number | null = null;
-  try {
-    const guest = await provisionGuestAccountAfterPurchase(session as never);
-    if (guest.handled) {
+  if (hasPaidAiInfluenzaGuestCheckout(session)) {
+    try {
+      const guest = await provisionGuestAccountAfterPurchase(session);
+      if (!guest.handled || !guest.userId) throw new Error("Gastkonto nicht bereit.");
       guestOpenId = guest.openId;
       guestUserId = guest.userId;
+    } catch {
+      // Acknowledge neither the guest checkout nor its delivery if account linkage failed.
+      throw new StripeWebhookProcessingError("Gastkonto nicht bereit; Stripe soll erneut zustellen.");
     }
-  } catch (error) {
-    console.error(
-      `[Stripe] Gast-Konto zu ${session.id ?? "ohne ID"} fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`,
-    );
   }
 
   const rawUserId = Number(session.client_reference_id ?? session.metadata?.cyberSarahUserId);
@@ -768,10 +769,16 @@ export async function createAiInfluenzaGuestCheckoutSession(input:{
 }){
   const stripe=assertLiveStripeConfiguration();
   const baseUrl=getAppBaseUrl();
+  const lineItem = buildAiInfluenzaStripeLineItem(input.packageId, process.env);
+  if ("price" in lineItem && lineItem.price) {
+    const price = await stripe.prices.retrieve(lineItem.price);
+    if (!matchesAiInfluenzaAdvertisedPrice(input.packageId, price)) {
+      throw new Error("Der konfigurierte Preis entspricht nicht dem veröffentlichten Angebot.");
+    }
+  }
   const metadata=buildGuestCheckoutMetadata({
     packageId:input.packageId,
     orderId:input.orderId,
-    email:input.email??null,
   });
   const prefilledEmail=(input.email??"").trim().toLowerCase();
   const session=await stripe.checkout.sessions.create({
@@ -779,7 +786,7 @@ export async function createAiInfluenzaGuestCheckoutSession(input:{
     // Bewusst kein `customer`: Stripe legt ihn an und fragt die Adresse ab.
     ...(prefilledEmail?{customer_email:prefilledEmail}:{}),
     client_reference_id:input.orderId,
-    line_items:[buildAiInfluenzaStripeLineItem(input.packageId,process.env as Record<string,string|undefined>)],
+    line_items:[lineItem],
     success_url:`${baseUrl}/ai-influenza-danke?order=${encodeURIComponent(input.orderId)}&guest=1&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url:`${baseUrl}/ai-influenza?checkout=cancelled`,
     allow_promotion_codes:false,

@@ -15,13 +15,17 @@ function validAppOrigin(raw: string | undefined) {
 }
 
 /** Configuration evidence only. No Stripe requests, session creation, or raw config in responses. */
-export function publicOfferCatalog(env: Env) {
+export function liveOfferCheckoutConfigured(env: Env) {
   const mode = (env.STRIPE_MODE ?? "live").trim().toLowerCase();
-  const liveSetup = mode === "live" &&
+  return mode === "live" &&
     /^(?:sk|rk)_live_[a-z0-9_]+$/i.test(env.STRIPE_SECRET_KEY?.trim() ?? "") &&
     /^whsec_[a-z0-9_]+$/i.test(env.STRIPE_WEBHOOK_SECRET?.trim() ?? "") &&
     validAppOrigin(env.APP_BASE_URL) &&
     (!env.STRIPE_PRICE_ID?.trim() || validPrice(env.STRIPE_PRICE_ID));
+}
+
+export function publicOfferCatalog(env: Env) {
+  const liveSetup = liveOfferCheckoutConfigured(env);
   const offers = buildTierPresentations(env).map((tier) => {
     const explicit = tierPriceId(tier.tier, env);
     const priceId = explicit ?? (tier.tier === "lite" ? env.STRIPE_PRICE_ID : null);

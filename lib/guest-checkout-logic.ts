@@ -15,6 +15,7 @@
  * Diese Datei ist rein: keine Stripe-Aufrufe, keine Datenbank, keine Uhr.
  */
 
+import { createHash } from "node:crypto";
 import { isValidEmail } from "./email-logic";
 
 /** Ein Anmeldelink gilt sieben Tage — lang genug fuer ein Wochenende. */
@@ -28,14 +29,10 @@ export type GuestPurchase = {
   isGuest: boolean;
 };
 
-/** Kurzer Fingerabdruck, damit derselbe Kaeufer dasselbe Konto behaelt. */
+/** New guests use a collision-resistant ID; existing accounts are resolved by email first. */
 export function guestOpenIdForEmail(email: string): string {
-  const normalized = email.trim().toLowerCase();
-  let hash = 5381;
-  for (let index = 0; index < normalized.length; index += 1) {
-    hash = ((hash << 5) + hash + normalized.charCodeAt(index)) >>> 0;
-  }
-  return `guest-${hash.toString(16).padStart(8, "0")}`;
+  const digest = createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
+  return `guest-v2-${digest.slice(0, 48)}`;
 }
 
 /** Anzeigename, wenn der Kaeufer keinen genannt hat: der lokale Teil der Adresse. */
@@ -57,6 +54,9 @@ export type CheckoutSessionLike = {
   customer?: string | { id?: string } | null;
   client_reference_id?: string | null;
   mode?: string | null;
+  payment_status?: string | null;
+  currency?: string | null;
+  amount_total?: number | null;
 };
 
 /**
@@ -80,6 +80,16 @@ export function readGuestPurchase(session: CheckoutSessionLike): GuestPurchase |
   if (!isValidEmail(email)) return null;
 
   return { email, packageId, orderId, customerId, isGuest };
+}
+
+/** No customer provisioning or email for a pending, free, or unrelated checkout. */
+export function hasPaidAiInfluenzaGuestCheckout(session: CheckoutSessionLike): boolean {
+  const amount = session.amount_total;
+  return session.metadata?.businessUnit === "ai-influenza-team" &&
+    (session.metadata.guest === "1" || session.metadata.guest === "true") &&
+    session.mode === "subscription" && session.payment_status === "paid" &&
+    session.currency === "eur" && typeof amount === "number" &&
+    Number.isSafeInteger(amount) && amount > 0;
 }
 
 /** Gast-Kauf ist nur fuer eine wiederkehrende Zahlung sinnvoll. */
