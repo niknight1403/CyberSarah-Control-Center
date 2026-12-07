@@ -8,7 +8,7 @@ import {NavDrawer,NavDrawerButton,useNavDrawer} from "@/components/responsive/na
 import { LegalFooter } from "@/components/legal/legal-footer";
 import {glassPalette,glassSurface} from "@/lib/design/future-glass";
 import {trpc} from "@/lib/trpc";
-import {useLocalSearchParams} from "expo-router";
+import {router,useLocalSearchParams} from "expo-router";
 import {resolveRequestedPackage} from "@/lib/post-login-navigation-logic";
 import {
   AI_INFLUENZA_DASHBOARD_VIEWS,
@@ -32,6 +32,8 @@ export default function AiInfluenzaTeamScreen(){
   const leads=trpc.aiInfluenzaTeam.leadPipeline.useQuery(undefined,{enabled:isAdmin,retry:false,refetchInterval:60_000});
   const profit=trpc.aiInfluenzaTeam.profit.useQuery({windowDays:30},{enabled:isAdmin,retry:false,refetchInterval:60_000});
   const agents=trpc.aiInfluenzaTeam.agents.useQuery(undefined,{enabled:isAdmin,retry:false});
+  const pilotReview=trpc.aiInfluenzaTeam.growthPilotReview.useQuery(undefined,{enabled:isAdmin,retry:false});
+  const [growthOnly,setGrowthOnly]=useState(false);
   const introRequests=trpc.aiInfluenzaTeam.introRequests.useQuery({limit:20},{enabled:isAdmin,retry:false,refetchInterval:60_000});
   const weekly=trpc.aiInfluenzaTeam.weeklyKpis.useQuery({weeks:8},{enabled:isAdmin,retry:false,refetchInterval:60_000});
   const priority=trpc.aiInfluenzaTeam.leadPriority.useQuery(undefined,{enabled:isAdmin,retry:false,refetchInterval:60_000});
@@ -48,6 +50,7 @@ export default function AiInfluenzaTeamScreen(){
   const portal=trpc.aiInfluenzaTeam.portal.useMutation({
     onSuccess:result=>{void Linking.openURL(result.url);},
   });
+  const visibleRequests=(introRequests.data?.requests??[]).filter(request=>!growthOnly || request.packageId==="growth");
   const packages=useMemo(()=>catalog.data?.packages??[],[catalog.data]);
   // Kommt der Besucher von der Verkaufsseite, ist sein Paket schon gewaehlt.
   const navParams=useLocalSearchParams<{package?:string}>();
@@ -109,11 +112,11 @@ export default function AiInfluenzaTeamScreen(){
           {activeView.requiresAdmin&&!isAdmin?<Text style={s.notice}>Diese Ansicht ist nur für Administratoren freigegeben.</Text>:null}
         </GlassCard>
 
-        <Text style={s.sectionTitle}>Buchbare Pakete</Text>
+        <Text style={s.sectionTitle}>Pakete und Anfragen</Text>
         {packages.map(pkg=><GlassCard key={pkg.id} accent={pkg.id==="business"?"magenta":pkg.id==="growth"?"cyan":"blue"} style={s.card}>
-          <View style={s.packageHead}><View style={{flex:1}}><Text style={s.packageName}>{pkg.name}</Text><Text style={s.price}>{money(pkg.monthlyPriceCents)} / Monat</Text></View><StatusChip label={pkg.id===requestedPackage?"deine Wahl":"Abo"} accent={pkg.id===requestedPackage?"magenta":"green"}/></View>
-          {pkg.id===requestedPackage?<Text style={s.notice}>Dieses Paket hattest du auf der Verkaufsseite gewählt. Der Checkout ist der nächste Schritt.</Text>:null}
-          {pkg.deliverables.map(item=><Text key={item} style={s.line}>• {item}</Text>)}
+          <View style={s.packageHead}><View style={{flex:1}}><Text style={s.packageName}>{pkg.name}</Text><Text style={s.price}>{pkg.pilot ? `${money(pkg.pilot.priceCents)} einmalig · ${pkg.pilot.durationDays} Tage` : pkg.bookingMode === "inquiry" ? "Auf Anfrage" : pkg.bookingMode === "unavailable" ? "Nicht buchbar" : `${money(pkg.monthlyPriceCents)} / Monat`}</Text></View><StatusChip label={pkg.id===requestedPackage?"deine Wahl":pkg.bookingMode==="checkout"?"Abo":pkg.bookingMode==="inquiry"?"Anfrage":"Gesperrt"} accent={pkg.id===requestedPackage?"magenta":"green"}/></View>
+          {pkg.id===requestedPackage?<Text style={s.notice}>Dieses Paket hattest du auf der Verkaufsseite gewählt.</Text>:null}
+          {(pkg.pilot?.deliverables ?? pkg.deliverables).map(item=><Text key={item} style={s.line}>• {item}</Text>)}
           <Text style={s.notice}>{pkg.hypothesisNotice}</Text>
           {isAdmin?<GlowButton
             label={sandbox.isPending?"Testauftrag wird erstellt …":`Admin-Testauftrag: ${pkg.name}`}
@@ -122,13 +125,17 @@ export default function AiInfluenzaTeamScreen(){
             disabled={sandbox.isPending}
             onPress={()=>sandbox.mutate({packageId:pkg.id})}
           />:null}
-          <GlowButton
+          {pkg.bookingMode==="checkout"?<GlowButton
             label={checkout.isPending?"Checkout wird vorbereitet …":`${pkg.name} buchen`}
             accent={pkg.id==="business"?"magenta":"cyan"}
             variant={pkg.id===requestedPackage?"primary":"secondary"}
             disabled={!me.data||checkout.isPending}
             onPress={()=>checkout.mutate({packageId:pkg.id})}
-          />
+          />:pkg.bookingMode==="inquiry"?<GlowButton
+            label={pkg.pilot?"Growth-Pilot anfragen":"Elite anfragen"}
+            accent="cyan" variant="secondary"
+            onPress={()=>router.push({pathname:"/ai-influenza",params:{interest:pkg.id}})}
+          />:null}
         </GlassCard>)}
         {sandbox.data?<Text style={s.notice}>Admin-Testauftrag erstellt: {sandbox.data.orderId} · Testmodus, keine Zahlung, kein Umsatz.</Text>:null}
         {sandbox.error?<Text style={s.error}>{sandbox.error.message}</Text>:null}
@@ -193,7 +200,13 @@ export default function AiInfluenzaTeamScreen(){
           <GlassCard accent="magenta" style={s.card}>
             <Text style={s.sectionTitle}>Erstgespräche von der Verkaufsseite</Text>
             <Text style={s.copy}>{introRequests.data?`${introRequests.data.summary.open} offen · ${introRequests.data.summary.handled} erledigt · ${introRequests.data.summary.total} gesamt`:"Anfragen werden geladen …"}</Text>
-            {(introRequests.data?.requests??[]).slice(0,5).map(request=><View key={request.id} style={s.agent}>
+            <GlowButton
+              label={growthOnly?"Alle Anfragen anzeigen":"Nur Growth-Pilot anzeigen"}
+              accent="cyan" variant="secondary" onPress={()=>setGrowthOnly(current=>!current)}
+            />
+            {growthOnly && introRequests.data && visibleRequests.length===0
+              ? <Text style={s.notice}>Unter den zuletzt geladenen Anfragen ist kein Growth-Pilot.</Text> : null}
+            {visibleRequests.slice(0,5).map(request=><View key={request.id} style={s.agent}>
               <Text style={s.agentName}>{request.name} · {request.company}</Text>
               <Text style={s.line}>{request.email} · Paket: {request.packageLabel} · Wunsch: {request.preferredWindowLabel}</Text>
               {request.goal?<Text style={s.line}>{request.goal}</Text>:null}
@@ -208,6 +221,16 @@ export default function AiInfluenzaTeamScreen(){
             </View>)}
             {introRequests.data&&introRequests.data.requests.length===0?<Text style={s.notice}>Noch keine Anfrage über die Verkaufsseite. Ein Eintrag entsteht nur durch eine echte Anfrage.</Text>:null}
             {introRequests.error?<Text style={s.error}>{introRequests.error.message}</Text>:null}
+          </GlassCard>
+
+          <GlassCard accent="cyan" style={s.card}>
+            <Text style={s.sectionTitle}>Growth-Pilot · Interne Abnahme</Text>
+            {pilotReview.isPending ? <Text style={s.notice}>Checkliste wird geladen …</Text> : null}
+            {pilotReview.error ? <Text style={s.error}>Die interne Checkliste konnte nicht geladen werden.</Text> : null}
+            {pilotReview.data?.steps.map(step => <View key={step.id} style={s.agent}>
+              <Text style={s.agentName}>{step.title}</Text>
+              <Text style={s.line}>{step.detail}</Text>
+            </View>)}
           </GlassCard>
 
           {activeView.id==="agents"?<GlassCard accent="purple" style={s.card}>
@@ -244,7 +267,7 @@ export default function AiInfluenzaTeamScreen(){
 
           {activeView.id==="billing"?<GlassCard accent="cyan" style={s.card}>
             <Text style={s.sectionTitle}>Stripe & Subscriptions</Text>
-            <Text style={s.copy}>Paketpreise: {packages.map(pkg=>`${pkg.name} ${formatEuroCents(pkg.monthlyPriceCents)}`).join(" · ")||"—"}</Text>
+            <Text style={s.copy}>Paketpreise: {packages.map(pkg=>`${pkg.name} ${pkg.pilot ? formatEuroCents(pkg.pilot.priceCents) + " einmalig" : pkg.bookingMode === "checkout" ? formatEuroCents(pkg.monthlyPriceCents) : pkg.bookingMode === "inquiry" ? "auf Anfrage" : "nicht buchbar"}`).join(" · ")||"—"}</Text>
             <Text style={s.notice}>Erkannter Umsatz stammt ausschließlich aus verifizierten Stripe-Events, nicht aus Paketpreisen.</Text>
           </GlassCard>:null}
 

@@ -1,4 +1,4 @@
-import { router, Tabs, useGlobalSearchParams } from "expo-router";
+import { router, Tabs, useGlobalSearchParams, useSegments } from "expo-router";
 import { useEffect } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -38,9 +38,11 @@ export default function TabLayout() {
   });
   const { offer } = useGlobalSearchParams<{ offer?: string }>();
   const selectedOffer = requestedOffer(offer);
+  // Expo keeps the anchored tabs mounted behind public routes such as the inquiry page.
+  const isActiveTabRoute = useSegments()[0] === "(tabs)";
   useEffect(() => {
     const route = authGateRoute(gatePhase);
-    if (!route) return;
+    if (!isActiveTabRoute || !route) return;
     if (selectedOffer && route === "/login") {
       router.replace({ pathname: "/login", params: { next: accountOfferPath(selectedOffer) } });
     } else if (selectedOffer && route === "/onboarding") {
@@ -48,7 +50,7 @@ export default function TabLayout() {
     } else {
       router.replace(route);
     }
-  }, [gatePhase, selectedOffer]);
+  }, [gatePhase, isActiveTabRoute, selectedOffer]);
   const { width, fontScale } = useWindowDimensions();
   const { bottom } = useSafeAreaInsets();
   const tabBarBottomPadding = Math.max(8, bottom);

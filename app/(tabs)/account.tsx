@@ -16,15 +16,18 @@ import { LegalFooter } from "@/components/legal/legal-footer";
 import { trpc } from "@/lib/trpc";
 import * as Auth from "@/lib/_core/auth";
 import { accentAlpha, glassDepth, glassPalette, glassRadii, glassSpacing, glassSurface, glassType } from "@/lib/design/future-glass";
-import { useEffect, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, AppState, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 
 import { requestedOffer } from "@/lib/offer-navigation";
+import { canStartNewAccountSubscription, shouldOfferAccountCheckout } from "@/lib/account-subscription-logic";
 import { TIER_LABELS } from "@/lib/subscription-tiers-logic";
 
 export default function AccountScreen() {
-  const selectedOffer = requestedOffer(useLocalSearchParams<{ offer?: string }>().offer);
+  const params = useLocalSearchParams<{ offer?: string; checkout?: string }>();
+  const selectedOffer = requestedOffer(params.offer);
+  const checkoutStarted = useRef(false);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -42,6 +45,39 @@ export default function AccountScreen() {
   const logoutMutation = trpc.auth.logout.useMutation();
   const billingQuery = trpc.billing.status.useQuery(undefined, { enabled: Boolean(localUser) || Boolean(accountQuery.data), retry: false });
   const checkoutMutation = trpc.billing.checkoutTier.useMutation();
+  const publicOffers = trpc.billing.publicOffers.useQuery(undefined, { retry: false });
+  const billingStatusKnown = !!billingQuery.data && !billingQuery.isError;
+  const subscription = billingQuery.data?.subscription;
+  const canBook = shouldOfferAccountCheckout({
+    statusKnown: billingStatusKnown,
+    status: subscription?.status,
+    subscriptionExists: !!subscription,
+    catalogAvailable: !!publicOffers.data && !publicOffers.isError,
+  });
+  const canManage = billingStatusKnown && !!billingQuery.data?.customerConfigured;
+  const canCancel = canManage && !!subscription && !canStartNewAccountSubscription(subscription.status);
+  const refetchBilling = billingQuery.refetch;
+  const hasAccount = Boolean(localUser || accountQuery.data);
+  useEffect(() => {
+    if (!hasAccount) return;
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active") void refetchBilling();
+    });
+    if (typeof window !== "undefined") {
+      const onFocus = () => { void refetchBilling(); };
+      window.addEventListener("focus", onFocus);
+      return () => { listener.remove(); window.removeEventListener("focus", onFocus); };
+    }
+    return () => listener.remove();
+  }, [hasAccount, refetchBilling]);
+
+  useEffect(() => {
+    if (!hasAccount || params.checkout !== "success") return;
+    // A redirect is not a payment receipt. Give Stripe time to sync the server state.
+    const timers = [0, 2500, 6000, 12000].map((delay) =>
+      setTimeout(() => { void refetchBilling(); }, delay));
+    return () => timers.forEach(clearTimeout);
+  }, [hasAccount, params.checkout, refetchBilling]);
   const portalMutation = trpc.billing.portal.useMutation();
   const cancelMutation = trpc.billing.cancel.useMutation();
   const invoicesQuery = trpc.billing.invoices.useQuery(undefined, { enabled: Boolean(localUser) || Boolean(accountQuery.data), retry: false });
@@ -124,12 +160,18 @@ export default function AccountScreen() {
   };
 
   const openCheckout = async (tier: "lite" | "pro" | "expert") => {
+    if (checkoutStarted.current || !canBook ||
+        !publicOffers.data?.offers.some((offer) => offer.tier === tier && offer.checkoutConfigured)) return;
+    checkoutStarted.current = true;
     setMessage("");
     try {
       const result = await checkoutMutation.mutateAsync({ tier });
       await Linking.openURL(result.url);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Der Live-Checkout konnte nicht geöffnet werden.");
+      void billingQuery.refetch();
+    } finally {
+      checkoutStarted.current = false;
     }
   };
 
@@ -344,50 +386,50 @@ export default function AccountScreen() {
               ) : (
                 <GlassCard accent="green" style={styles.billingCard}>
                   <Text style={styles.billingTitle}>LIVE-ABRECHNUNG</Text>
-                  <Text style={styles.billingCopy}>{billingQuery.data?.subscription ? `Stufe: ${billingQuery.data?.tierLabel ?? "Lite"}${billingQuery.data?.tierActive ? "" : " (ruht)"} · Status: ${billingQuery.data.subscription.status}${billingQuery.data.subscription.cancelAtPeriodEnd ? " · Kündigung vorgemerkt" : ""}` : "Noch kein aktives Abonnement — Stufe wählen:"}</Text>
-                  {billingQuery.data?.lifecycle ? (
-                    <Text style={styles.billingCopy}>
-                      {billingQuery.data.lifecycle.reason}
-                      {billingQuery.data.lifecycle.accessUntil ? ` · Zugriff bis ${new Date(billingQuery.data.lifecycle.accessUntil).toLocaleDateString("de-DE")}` : ""}
-                      {billingQuery.data.lifecycle.retentionEligible ? " · Rückgewinnung möglich" : ""}
-                    </Text>
-                  ) : null}
-                  {selectedOffer ? <Text style={styles.billingCopy}>Ausgewählt: {TIER_LABELS[selectedOffer]}. Checkout startet erst, wenn du den Tarif hier bestätigst.</Text> : null}
-                  <View style={styles.tierRow}>
-                    {(["lite", "pro", "expert"] as const).map((tier) => (
+                  {billingQuery.isError ? <Text style={styles.billingCopy} accessibilityRole="alert">Abostatus nicht verfügbar. Solange er nicht geprüft ist, startet kein neuer Checkout.</Text> : !billingStatusKnown
+                    ? <Text style={styles.billingCopy}>Abostatus wird geladen …</Text>
+                    : <Text style={styles.billingCopy}>{subscription
+                      ? `Stufe: ${billingQuery.data?.tierLabel ?? "Lite"}${billingQuery.data?.tierActive ? "" : " (ruht)"} · Status: ${subscription.status}${subscription.cancelAtPeriodEnd ? " · Kündigung vorgemerkt" : ""}`
+                      : "Kein Konto-Abonnement hinterlegt."}</Text>}
+                  {params.checkout === "success" ? <Text style={styles.billingCopy}>Rückkehr vom Checkout. Für den Zugriff zählt die von Stripe bestätigte Freischaltung im Abostatus.</Text> : null}
+                  {params.checkout === "cancelled" ? <Text style={styles.billingCopy}>Checkout abgebrochen. Hier wird keine Zahlung als bestätigt angezeigt.</Text> : null}
+                  {billingStatusKnown && billingQuery.data?.lifecycle ? <Text style={styles.billingCopy}>
+                    {billingQuery.data.lifecycle.reason}
+                    {billingQuery.data.lifecycle.accessUntil ? ` · Zugriff bis ${new Date(billingQuery.data.lifecycle.accessUntil).toLocaleDateString("de-DE")}` : ""}
+                  </Text> : null}
+                  <GlowButton label="Abostatus aktualisieren" onPress={() => void billingQuery.refetch()} disabled={billingQuery.isFetching} accent="cyan" variant="secondary" />
+                  {selectedOffer ? <Text style={styles.billingCopy}>Ausgewählter Tarif: {TIER_LABELS[selectedOffer]}. {canBook ? "Checkout erst nach Tarifwahl." : "Bestehende Abos bitte im Portal verwalten."}</Text> : null}
+                  {publicOffers.isError ? <GlowButton label="Tarife erneut laden" onPress={() => void publicOffers.refetch()} accent="cyan" variant="secondary" /> : null}
+                  {!publicOffers.isError && publicOffers.data?.offers.map((offer) => (
+                    <View key={offer.tier} style={styles.billingCard}>
+                      <Text style={styles.billingCopy}>{offer.label} · {offer.priceLabel}</Text>
                       <GlowButton
-                        key={tier}
-                        label={checkoutMutation.isPending && checkoutMutation.variables?.tier === tier ? "…" : tier === "expert" ? "Expert" : tier === "pro" ? "Pro" : "Lite"}
-                        onPress={() => void openCheckout(tier)}
-                        disabled={checkoutMutation.isPending}
+                        label={checkoutMutation.isPending && checkoutMutation.variables?.tier === offer.tier
+                          ? "Checkout wird geöffnet …" : !offer.checkoutConfigured ? "Nicht online buchbar" : `${offer.label} wählen`}
+                        onPress={() => void openCheckout(offer.tier)}
+                        disabled={!canBook || !offer.checkoutConfigured || checkoutMutation.isPending || portalMutation.isPending}
                         accent="green"
-                        variant={(selectedOffer ?? billingQuery.data?.tier) === tier ? "primary" : "ghost"}
+                        variant={(selectedOffer ?? billingQuery.data?.tier) === offer.tier ? "primary" : "secondary"}
                       />
-                    ))}
-                  </View>
-                  {billingQuery.data?.subscription ? (
-                    <>
-                      <GlowButton label={portalMutation.isPending ? "Portal wird geöffnet …" : "Abonnement verwalten"} onPress={() => void openPortal()} disabled={portalMutation.isPending || cancelMutation.isPending} accent="green" variant="secondary" testID="account-open-portal" />
-                      <GlowButton
-                        label={billingQuery.data.subscription.cancelAtPeriodEnd ? "Kündigung vorgemerkt" : "Zum Periodenende kündigen"}
-                        onPress={() =>
-                          void (async () => {
-                            try {
-                              await cancelMutation.mutateAsync();
-                              setMessage("Abonnement wird zum Periodenende gekündigt — im Portal widerrufbar.");
-                              await billingQuery.refetch();
-                            } catch (error) {
-                              setMessage(error instanceof Error ? error.message : "Die Kündigung ist fehlgeschlagen.");
-                            }
-                          })()
+                    </View>
+                  ))}
+                  {canManage ? <GlowButton label={portalMutation.isPending ? "Portal wird geöffnet …" : "Abonnement verwalten"}
+                    onPress={() => void openPortal()} disabled={portalMutation.isPending || cancelMutation.isPending || checkoutMutation.isPending}
+                    accent="green" variant="secondary" testID="account-open-portal" /> : null}
+                  {canCancel && subscription ? <GlowButton
+                      label={subscription.cancelAtPeriodEnd ? "Kündigung vorgemerkt" : "Zum Periodenende kündigen"}
+                      onPress={() => void (async () => {
+                        try {
+                          await cancelMutation.mutateAsync();
+                          setMessage("Abostatus wurde aktualisiert. Prüfe unten, ob die Kündigung vorgemerkt ist.");
+                          await billingQuery.refetch();
+                        } catch (error) {
+                          setMessage(error instanceof Error ? error.message : "Die Kündigung ist fehlgeschlagen.");
                         }
-                        disabled={cancelMutation.isPending || billingQuery.data.subscription.cancelAtPeriodEnd}
-                        accent="amber"
-                        variant="ghost"
-                        testID="account-cancel-subscription"
-                      />
-                    </>
-                  ) : null}
+                      })()}
+                      disabled={cancelMutation.isPending || subscription.cancelAtPeriodEnd}
+                      accent="amber" variant="ghost" testID="account-cancel-subscription"
+                    /> : null}
                   {(invoicesQuery.data?.invoices?.length ?? 0) > 0 ? (
                     <View style={styles.invoiceBlock}>
                       <Text style={styles.billingCopy}>Rechnungen:</Text>

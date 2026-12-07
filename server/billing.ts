@@ -26,7 +26,8 @@ import { CONVERSION_EVENT_TYPES, recordConversionEvent } from "./conversion-trac
 import { refundCreditsForCharge } from "./credit-ledger";
 import { findCreditPack, stripePriceIdFor } from "../lib/pricing-config";
 import { buildGuestCheckoutMetadata } from "../lib/guest-checkout-logic";
-import {buildAiInfluenzaStripeLineItem,type AiInfluenzaPackageId} from "../lib/ai-influenza-team-logic";
+import { canStartNewAccountSubscription, isAiInfluenzaSubscription, subscriptionBlocksAccountCheckout } from "../lib/account-subscription-logic";
+import {aiInfluenzaBookingBlockReason,buildAiInfluenzaStripeLineItem,type AiInfluenzaPackageId} from "../lib/ai-influenza-team-logic";
 import {recordAiInfluenzaInvoice,syncAiInfluenzaSubscription} from "./ai-influenza-stripe-sync";
 
 // Sekretaere und Restricted Keys sind beide gueltig: Restricted Keys
@@ -244,41 +245,8 @@ export async function createLiveCheckoutSession(user: {
   name: string | null;
   stripeCustomerId: string | null;
 }) {
-  const stripe = assertLiveStripeConfiguration();
-  const customerId =
-    user.stripeCustomerId ||
-    (
-      await stripe.customers.create({
-        email: user.email ?? undefined,
-        name: user.name ?? undefined,
-        metadata: { cyberSarahUserId: String(user.id) },
-      })
-    ).id;
-  if (!user.stripeCustomerId) await db.setStripeCustomerId(user.id, customerId);
-
-  const baseUrl = getAppBaseUrl();
-  const session = await stripe.checkout.sessions.create({
-    mode: "subscription",
-    customer: customerId,
-    client_reference_id: String(user.id),
-    line_items: [{ price: await resolveSubscriptionPriceId(stripe), quantity: 1 }],
-    success_url: `${baseUrl}/account?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${baseUrl}/account?checkout=cancelled`,
-    allow_promotion_codes: false,
-    subscription_data: {
-      metadata: {
-        cyberSarahUserId: String(user.id),
-        source: "cybersarah-control-center",
-      },
-    },
-    metadata: {
-      cyberSarahUserId: String(user.id),
-      source: "cybersarah-control-center",
-    },
-  });
-  if (!session.url)
-    throw new Error("Stripe hat keine Checkout-URL zurückgegeben.");
-  return { url: session.url, sessionId: session.id };
+  const checkout = await createTierCheckoutSession(user, "lite");
+  return { url: checkout.url, sessionId: checkout.sessionId };
 }
 
 export async function createLiveBillingPortalSession(user: {
@@ -310,6 +278,11 @@ async function resolveUserForSubscription(subscription: Stripe.Subscription) {
 export async function syncStripeSubscription(
   subscription: Stripe.Subscription,
 ) {
+  // A service package is not an account plan and cannot change account access.
+  if (isAiInfluenzaSubscription(subscription.metadata)) {
+    await syncAiInfluenzaSubscription(subscription);
+    return;
+  }
   const user = await resolveUserForSubscription(subscription);
   if (!user)
     throw new Error(
@@ -332,7 +305,6 @@ export async function syncStripeSubscription(
     pausedBehavior: subscription.pause_collection?.behavior ?? null,
     currentPeriodEnd: periodEnd ? new Date(periodEnd * 1000) : null,
   });
-  await syncAiInfluenzaSubscription(subscription);
 }
 
 async function syncInvoiceSubscription(
@@ -674,6 +646,21 @@ export async function resolveTierPriceId(stripe: StripePriceApi, tier: Subscript
 /** Checkout fuer eine konkrete Stufe (Lite/Pro/Expert). */
 export async function createTierCheckoutSession(user: BillingUser, tier: SubscriptionTier) {
   const stripe = assertLiveStripeConfiguration();
+  const price = await resolveTierPriceId(stripe, tier);
+  const cached = await db.getBillingSubscriptionForUser(user.id);
+  if (cached && !canStartNewAccountSubscription(cached.status) &&
+      (!user.stripeCustomerId || cached.stripeCustomerId !== user.stripeCustomerId ||
+        !cached.stripeSubscriptionId.startsWith("sub_"))) {
+    throw new Error("Ein bestehendes Konto-Abonnement muss zuerst über seinen Abrechnungskanal verwaltet werden.");
+  }
+
+  if (user.stripeCustomerId) {
+    const known = await stripe.subscriptions.list({ customer: user.stripeCustomerId, status: "all", limit: 100 });
+    if (known.has_more || known.data.some(subscriptionBlocksAccountCheckout)) {
+      throw new Error("Für dieses Konto gibt es bereits ein Abo oder eine offene Zahlung. Bitte im Kundenportal verwalten.");
+    }
+  }
+
   const customerId =
     user.stripeCustomerId ||
     (
@@ -681,16 +668,27 @@ export async function createTierCheckoutSession(user: BillingUser, tier: Subscri
         email: user.email ?? undefined,
         name: user.name ?? undefined,
         metadata: { cyberSarahUserId: String(user.id) },
-      })
+      }, { idempotencyKey: `cybersarah-account-customer-${user.id}` })
     ).id;
   if (!user.stripeCustomerId) await db.setStripeCustomerId(user.id, customerId);
 
+  const open = await stripe.checkout.sessions.list({ customer: customerId, status: "open", limit: 100 });
+  if (open.has_more) throw new Error("Offene Zahlvorgänge können nicht eindeutig geprüft werden.");
+  const accountSessions = open.data.filter((session) => session.mode === "subscription" &&
+    session.metadata?.source === "cybersarah-control-center" && !isAiInfluenzaSubscription(session.metadata));
+  if (accountSessions.length) {
+    const existing = accountSessions.length === 1 ? accountSessions[0] : null;
+    if (existing?.client_reference_id === String(user.id) && existing.metadata?.tier === tier && existing.url) {
+      return { url: existing.url, sessionId: existing.id, tier };
+    }
+    throw new Error("Es gibt bereits einen offenen Konto-Checkout. Bitte diesen zuerst beenden.");
+  }
   const baseUrl = getAppBaseUrl();
   const session = await stripe.checkout.sessions.create({
     mode: "subscription",
     customer: customerId,
     client_reference_id: String(user.id),
-    line_items: [{ price: await resolveTierPriceId(stripe, tier), quantity: 1 }],
+    line_items: [{ price, quantity: 1 }],
     success_url: `${baseUrl}/account?checkout=success&tier=${tier}&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${baseUrl}/account?checkout=cancelled&tier=${tier}`,
     allow_promotion_codes: false,
@@ -706,7 +704,7 @@ export async function createTierCheckoutSession(user: BillingUser, tier: Subscri
       source: "cybersarah-control-center",
       tier,
     },
-  });
+  }, { idempotencyKey: `cybersarah-account-checkout-${customerId}-${Math.floor(Date.now() / 60000)}` });
   if (!session.url) throw new Error("Stripe hat keine Checkout-URL zurückgegeben.");
   return { url: session.url, sessionId: session.id, tier };
 }
@@ -717,6 +715,8 @@ export async function createAiInfluenzaPackageCheckoutSession(
   packageId:AiInfluenzaPackageId,
   orderId:string,
 ){
+  const bookingBlock=aiInfluenzaBookingBlockReason(packageId);
+  if(bookingBlock)throw new Error(bookingBlock);
   const stripe=assertLiveStripeConfiguration();
   const customerId=user.stripeCustomerId||(
     await stripe.customers.create({
@@ -766,6 +766,8 @@ export async function createAiInfluenzaGuestCheckoutSession(input:{
   orderId:string;
   email?:string|null;
 }){
+  const bookingBlock=aiInfluenzaBookingBlockReason(input.packageId);
+  if(bookingBlock)throw new Error(bookingBlock);
   const stripe=assertLiveStripeConfiguration();
   const baseUrl=getAppBaseUrl();
   const metadata=buildGuestCheckoutMetadata({
@@ -859,22 +861,32 @@ export async function cancelUserSubscription(user: BillingUser) {
   if (!subscription || !subscription.stripeSubscriptionId) {
     throw new Error("Für dieses Konto existiert kein aktives Abonnement.");
   }
-  if (subscription.status === "canceled") {
-    return { canceled: true, alreadyCanceled: true, cancelAtPeriodEnd: true };
+  if (!user.stripeCustomerId || subscription.stripeCustomerId !== user.stripeCustomerId) {
+    throw new Error("Dieses Konto-Abonnement konnte dir nicht eindeutig zugeordnet werden.");
   }
-  await stripe.subscriptions.update(subscription.stripeSubscriptionId, {
-    cancel_at_period_end: true,
-  });
+  const remote = await stripe.subscriptions.retrieve(subscription.stripeSubscriptionId);
+  const customer = typeof remote.customer === "string" ? remote.customer : remote.customer.id;
+  const ownerId = remote.metadata?.cyberSarahUserId;
+  if (customer !== user.stripeCustomerId || (ownerId && ownerId !== String(user.id)) ||
+      isAiInfluenzaSubscription(remote.metadata)) {
+    throw new Error("Kein eindeutig zugeordnetes CyberSarah-Konto-Abonnement.");
+  }
+  if (canStartNewAccountSubscription(remote.status)) {
+    return { canceled: true, alreadyCanceled: true, cancelAtPeriodEnd: remote.cancel_at_period_end };
+  }
+  const updated = await stripe.subscriptions.update(subscription.stripeSubscriptionId, { cancel_at_period_end: true });
+  const periodEnd = updated.items.data[0]?.current_period_end;
   await db.upsertBillingSubscription({
     userId: subscription.userId,
     stripeCustomerId: subscription.stripeCustomerId,
     stripeSubscriptionId: subscription.stripeSubscriptionId,
-    stripePriceId: subscription.stripePriceId ?? null,
-    status: subscription.status,
-    cancelAtPeriodEnd: true,
-    currentPeriodEnd: subscription.currentPeriodEnd ?? null,
+    stripePriceId: subscriptionPriceId(updated) ?? subscription.stripePriceId,
+    status: normalizeSubscriptionStatus(updated.status),
+    cancelAtPeriodEnd: updated.cancel_at_period_end,
+    pausedBehavior: updated.pause_collection?.behavior ?? null,
+    currentPeriodEnd: periodEnd ? new Date(periodEnd * 1000) : subscription.currentPeriodEnd ?? null,
   });
-  return { canceled: true, alreadyCanceled: false, cancelAtPeriodEnd: true };
+  return { canceled: updated.cancel_at_period_end, alreadyCanceled: false, cancelAtPeriodEnd: updated.cancel_at_period_end };
 }
 
 /** Rechnungshistorie aus Stripe (letzte 24 Rechnungen). */
@@ -892,7 +904,7 @@ export async function listUserInvoices(user: BillingUser) {
         id: invoice.id,
         number: invoice.number ?? null,
         status: invoice.status,
-        amountTotal: (invoice as { amount_total?: number }).amount_total ?? 0,
+        amountTotal: invoice.total,
         currency: invoice.currency ?? "eur",
         created: invoice.created ? new Date(invoice.created * 1000).toISOString() : null,
         hostedInvoiceUrl: invoice.hosted_invoice_url ?? null,

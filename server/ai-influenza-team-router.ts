@@ -2,6 +2,8 @@ import {TRPCError} from "@trpc/server";
 import {z} from "zod";
 import {
   AI_INFLUENZA_AGENTS,
+  AI_INFLUENZA_GROWTH_PILOT,
+  aiInfluenzaBookingMode,
   AI_INFLUENZA_ENTRY_PACKAGE_ID,
   AI_INFLUENZA_HIDDEN_PACKAGE_IDS,
   AI_INFLUENZA_PACKAGE_IDS,
@@ -30,12 +32,18 @@ import {aiInfluenzaDeliveryPlan,aiInfluenzaDeliveryStatus,aiInfluenzaOrderLaunch
 import {aiInfluenzaCustomerReport,aiInfluenzaProfitOverview,recordAiInfluenzaCost} from "./ai-influenza-profit-service";
 import {createAiInfluenzaIntroRequest,listAiInfluenzaIntroRequests,markAiInfluenzaIntroRequestHandled} from "./ai-influenza-intro-request-service";
 
+import { GROWTH_PILOT_REVIEW } from "./growth-pilot-review";
+
 const packageId=z.enum(AI_INFLUENZA_PACKAGE_IDS);
 
 export const aiInfluenzaTeamRouter=router({
   catalog:publicProcedure.query(()=>({
     businessUnit:"AI Influenza Team",
-    packages:Object.values(AI_INFLUENZA_PACKAGES),
+    packages:Object.values(AI_INFLUENZA_PACKAGES).map((pkg) => ({
+      ...pkg,
+      bookingMode: aiInfluenzaBookingMode(pkg.id),
+      pilot: pkg.id === "growth" ? AI_INFLUENZA_GROWTH_PILOT : null,
+    })),
     pricingNotice:"Startpreise sind Hypothesen; keine Umsatzgarantie.",
   })),
   // Oeffentliche Erstgespraech-Anfrage: Kontaktwunsch der anfragenden Person.
@@ -54,6 +62,7 @@ export const aiInfluenzaTeamRouter=router({
     try{return await createAiInfluenzaIntroRequest(input);}
     catch(error){throw new TRPCError({code:"PRECONDITION_FAILED",message:error instanceof Error?error.message:"Anfrage konnte nicht gespeichert werden."});}
   }),
+  growthPilotReview:adminProcedure.query(() => GROWTH_PILOT_REVIEW),
   introRequests:adminProcedure.input(z.object({limit:z.number().int().min(1).max(200).default(50)}).optional())
     .query(({input})=>listAiInfluenzaIntroRequests(input?.limit??50)),
   markIntroRequestHandled:adminProcedure.input(z.object({

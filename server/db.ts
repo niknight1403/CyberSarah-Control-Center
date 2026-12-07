@@ -1,9 +1,10 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, notExists, sql } from "drizzle-orm";
 import {
   modelRouterSettings,
   billingSubscriptions,
+  revenueJobs,
   chatMessages,
   InsertChatMessage,
   InsertUser,
@@ -23,6 +24,8 @@ import {
 import { ENV } from "./_core/env";
 import { buildSessionOverview, sanitizeSessionId } from "../lib/chat-session-logic";
 import { resolvePgSslConfig, stripSslModeParam } from "../lib/db-ssl-logic";
+import { chooseAccountSubscription } from "../lib/account-subscription-logic";
+import { AI_INFLUENZA_PRICE_ENV } from "../lib/ai-influenza-team-logic";
 
 // The owner account is always an administrator; environment configuration may
 // document the same value but must not be able to remove this access.
@@ -295,12 +298,15 @@ export async function upsertBillingSubscription(input: {
 export async function getBillingSubscriptionForUser(userId: number) {
   const db = await getDb();
   if (!db) throw new Error("Die Kontodatenbank ist nicht verfügbar.");
-  const result = await db
-    .select()
-    .from(billingSubscriptions)
-    .where(eq(billingSubscriptions.userId, userId))
-    .limit(1);
-  return result[0];
+  const aiPriceIds = Object.values(AI_INFLUENZA_PRICE_ENV).map((key) => process.env[key]?.trim()).filter(Boolean);
+  const knownAiPriceFilters = aiPriceIds.map((id) =>
+    sql`${billingSubscriptions.stripePriceId} IS DISTINCT FROM ${id}`);
+  const linkedAiOrder = db.select({ id: revenueJobs.id }).from(revenueJobs)
+    .where(eq(revenueJobs.dedupeKey, sql`concat('ai-influenza-subscription:', ${billingSubscriptions.stripeSubscriptionId})`));
+  const result = await db.select().from(billingSubscriptions)
+    .where(and(eq(billingSubscriptions.userId, userId), notExists(linkedAiOrder), ...knownAiPriceFilters))
+    .orderBy(desc(billingSubscriptions.updatedAt), desc(billingSubscriptions.id));
+  return chooseAccountSubscription(result);
 }
 
 // ---------------------------------------------------------------------------
