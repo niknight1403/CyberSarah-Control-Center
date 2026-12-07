@@ -13,15 +13,14 @@ on:
       - 'app/(tabs)/business.tsx'
       - 'app/(tabs)/loop-engineering.tsx'
       - '.github/workflows/revenue-sync.yml'
-      - 'scripts/revenue-readiness.mjs'
+      - 'scripts/revenue-readiness*.mjs'
       - '.github/workflows/revenue-readiness.yml'
   push:
     branches: [main, integration/revenue-os-live-data]
     paths:
       - 'server/revenue-command-*'
-      - 'scripts/revenue-readiness.mjs'
+      - 'scripts/revenue-readiness*.mjs'
       - 'modules/revenue-os/artifacts/api-server/src/app.ts'
-      - 'scripts/revenue-readiness.mjs'
       - '.github/workflows/revenue-readiness.yml'
 
 permissions:
@@ -36,6 +35,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
+      - name: Verify the Revenue bridge probe contract
+        run: node --test scripts/revenue-readiness-bridge.test.mjs
       - name: Install readiness-only Postgres client
         run: npm install --prefix /tmp/revenue-readiness --ignore-scripts --no-audit --no-fund pg@8.23.0
       - name: Try the existing SSH fallback without short-circuiting readiness

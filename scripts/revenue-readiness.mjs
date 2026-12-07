@@ -1,4 +1,5 @@
 /** Read-only GitHub-Actions-Check. Nie Secret-Werte, URLs oder Fehlerdetails ausgeben. */
+import { probeEngine } from './revenue-readiness-bridge.mjs';
 const pgModule = process.env.REVENUE_READINESS_PG_MODULE
   ? await import(process.env.REVENUE_READINESS_PG_MODULE)
   : await import('pg');
@@ -68,21 +69,6 @@ async function checkDb(label, url, forceTunnel = false) {
     return true;
   } catch { console.log(`${label}: CONNECTION_OR_PERMISSION_ERROR`); return false; }
   finally { await pool.end().catch(() => undefined); }
-}
-async function probeEngine(raw, key) {
-  try {
-    const base = new URL(raw);
-    const local = base.protocol === 'http:' && base.hostname === '127.0.0.1' && base.port === '18741';
-    if (!local && base.protocol !== 'https:') return false;
-    const health = await fetch(new URL('/api/healthz', base), { signal: AbortSignal.timeout(7000) });
-    if (!health.ok || (await health.json()).status !== 'ready') return false;
-    const overview = await fetch(new URL('/api/hara/overview', base), { headers: { 'X-Revenue-Internal-Key': key }, signal: AbortSignal.timeout(7000) });
-    if (!overview.ok) return false;
-    const rejected = await fetch(new URL('/api/hara/scan', base), { method: 'POST', signal: AbortSignal.timeout(7000) });
-    return rejected.status === 403;
-  } catch {
-    return false;
-  }
 }
 async function checkEngine() {
   const raw = process.env.REVENUE_OS_API_BASE_URL;
