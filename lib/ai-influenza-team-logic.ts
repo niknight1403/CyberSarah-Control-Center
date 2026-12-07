@@ -24,14 +24,30 @@ export const AI_INFLUENZA_HIDDEN_PACKAGE_IDS:readonly AiInfluenzaPackageId[]=["b
 /** Einstiegspreis im Funnel: das Paket, auf das alle CTAs zeigen. */
 export const AI_INFLUENZA_ENTRY_PACKAGE_ID:AiInfluenzaPackageId="starter";
 
-export function isAiInfluenzaPackageBookable(packageId:AiInfluenzaPackageId):boolean{
-  return !AI_INFLUENZA_HIDDEN_PACKAGE_IDS.includes(packageId);
+export const AI_INFLUENZA_GROWTH_PILOT = {
+  priceCents: 99900,
+  durationDays: 30,
+  deliverables: [
+    "4 fertige Kurzvideos und 8 fertige Beiträge für einen vereinbarten Kanal",
+    "1 Redaktionsplan, 1 gebündelte Korrekturrunde und 1 Abschlussbericht",
+  ],
+} as const;
+
+export function aiInfluenzaBookingMode(packageId: AiInfluenzaPackageId): "checkout" | "inquiry" | "unavailable" {
+  if (packageId === "growth" || packageId === "elite") return "inquiry";
+  return AI_INFLUENZA_HIDDEN_PACKAGE_IDS.includes(packageId) ? "unavailable" : "checkout";
 }
 
-/** Grund fuer die Sperre, im Klartext fuer Fehlermeldung und UI. */
+export function isAiInfluenzaPackageBookable(packageId:AiInfluenzaPackageId):boolean{
+  return aiInfluenzaBookingMode(packageId) === "checkout";
+}
+
+/** Protects all new direct checkouts. Existing agreements and webhooks are unaffected. */
 export function aiInfluenzaBookingBlockReason(packageId:AiInfluenzaPackageId):string|null{
-  if(!isAiInfluenzaPackageBookable(packageId)){
-    return `Das Paket "${AI_INFLUENZA_PACKAGES[packageId].name}" ist vorübergehend nicht buchbar: Der Lieferpfad ist noch nicht belegt (${AI_INFLUENZA_PACKAGES[packageId].monthlyPriceCents/100} EUR/Monat). Wir verkaufen nichts, was wir nicht liefern können.`;
+  if (packageId === "elite") return "Elite ist nur auf Anfrage erhältlich. Es wird kein Abo abgeschlossen.";
+  if (packageId === "growth") return "Growth ist nur als 30-Tage-Pilot auf Anfrage erhältlich. Kein automatisches Abo.";
+  if (!isAiInfluenzaPackageBookable(packageId)) {
+    return `Das Paket "${AI_INFLUENZA_PACKAGES[packageId].name}" ist vorübergehend nicht buchbar: Der Lieferpfad ist noch nicht belegt (${AI_INFLUENZA_PACKAGES[packageId].monthlyPriceCents/100} EUR/Monat).`;
   }
   return null;
 }

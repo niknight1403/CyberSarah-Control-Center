@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   AI_INFLUENZA_ENTRY_PACKAGE_ID,
+  AI_INFLUENZA_GROWTH_PILOT,
+  aiInfluenzaBookingMode,
   AI_INFLUENZA_HIDDEN_PACKAGE_IDS,
   aiInfluenzaBookingBlockReason,
   isAiInfluenzaPackageBookable,
@@ -143,5 +145,18 @@ describe("Paket-Sperre (Task 5)", () => {
     expect(reason).toContain("2499");
     expect(reason).toContain("nicht buchbar");
     expect(aiInfluenzaBookingBlockReason("starter")).toBeNull();
+  });
+});
+
+describe("Growth-Pilot und Elite auf Anfrage", () => {
+  it.each(["growth", "elite"] as const)("blockiert neue Direktbuchungen für %s", (packageId) => {
+    expect(aiInfluenzaBookingMode(packageId)).toBe("inquiry");
+    expect(isAiInfluenzaPackageBookable(packageId)).toBe(false);
+    expect(aiInfluenzaBookingBlockReason(packageId)).toMatch(/auf Anfrage/);
+  });
+  it("hat einen einmaligen 999-Euro-Pilot für 30 Tage ohne Abo", () => {
+    expect(AI_INFLUENZA_GROWTH_PILOT).toMatchObject({ priceCents: 99900, durationDays: 30 });
+    expect(aiInfluenzaBookingMode("starter")).toBe("checkout");
+    expect(aiInfluenzaBookingMode("business")).toBe("unavailable");
   });
 });

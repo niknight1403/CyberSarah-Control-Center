@@ -8,7 +8,7 @@ import {NavDrawer,NavDrawerButton,useNavDrawer} from "@/components/responsive/na
 import { LegalFooter } from "@/components/legal/legal-footer";
 import {glassPalette,glassSurface} from "@/lib/design/future-glass";
 import {trpc} from "@/lib/trpc";
-import {useLocalSearchParams} from "expo-router";
+import {router,useLocalSearchParams} from "expo-router";
 import {resolveRequestedPackage} from "@/lib/post-login-navigation-logic";
 import {
   AI_INFLUENZA_DASHBOARD_VIEWS,
@@ -109,11 +109,11 @@ export default function AiInfluenzaTeamScreen(){
           {activeView.requiresAdmin&&!isAdmin?<Text style={s.notice}>Diese Ansicht ist nur für Administratoren freigegeben.</Text>:null}
         </GlassCard>
 
-        <Text style={s.sectionTitle}>Buchbare Pakete</Text>
+        <Text style={s.sectionTitle}>Pakete und Anfragen</Text>
         {packages.map(pkg=><GlassCard key={pkg.id} accent={pkg.id==="business"?"magenta":pkg.id==="growth"?"cyan":"blue"} style={s.card}>
-          <View style={s.packageHead}><View style={{flex:1}}><Text style={s.packageName}>{pkg.name}</Text><Text style={s.price}>{money(pkg.monthlyPriceCents)} / Monat</Text></View><StatusChip label={pkg.id===requestedPackage?"deine Wahl":"Abo"} accent={pkg.id===requestedPackage?"magenta":"green"}/></View>
-          {pkg.id===requestedPackage?<Text style={s.notice}>Dieses Paket hattest du auf der Verkaufsseite gewählt. Der Checkout ist der nächste Schritt.</Text>:null}
-          {pkg.deliverables.map(item=><Text key={item} style={s.line}>• {item}</Text>)}
+          <View style={s.packageHead}><View style={{flex:1}}><Text style={s.packageName}>{pkg.name}</Text><Text style={s.price}>{pkg.pilot ? `${money(pkg.pilot.priceCents)} einmalig · ${pkg.pilot.durationDays} Tage` : pkg.bookingMode === "inquiry" ? "Auf Anfrage" : pkg.bookingMode === "unavailable" ? "Nicht buchbar" : `${money(pkg.monthlyPriceCents)} / Monat`}</Text></View><StatusChip label={pkg.id===requestedPackage?"deine Wahl":pkg.bookingMode==="checkout"?"Abo":pkg.bookingMode==="inquiry"?"Anfrage":"Gesperrt"} accent={pkg.id===requestedPackage?"magenta":"green"}/></View>
+          {pkg.id===requestedPackage?<Text style={s.notice}>Dieses Paket hattest du auf der Verkaufsseite gewählt.</Text>:null}
+          {(pkg.pilot?.deliverables ?? pkg.deliverables).map(item=><Text key={item} style={s.line}>• {item}</Text>)}
           <Text style={s.notice}>{pkg.hypothesisNotice}</Text>
           {isAdmin?<GlowButton
             label={sandbox.isPending?"Testauftrag wird erstellt …":`Admin-Testauftrag: ${pkg.name}`}
@@ -122,13 +122,17 @@ export default function AiInfluenzaTeamScreen(){
             disabled={sandbox.isPending}
             onPress={()=>sandbox.mutate({packageId:pkg.id})}
           />:null}
-          <GlowButton
+          {pkg.bookingMode==="checkout"?<GlowButton
             label={checkout.isPending?"Checkout wird vorbereitet …":`${pkg.name} buchen`}
             accent={pkg.id==="business"?"magenta":"cyan"}
             variant={pkg.id===requestedPackage?"primary":"secondary"}
             disabled={!me.data||checkout.isPending}
             onPress={()=>checkout.mutate({packageId:pkg.id})}
-          />
+          />:pkg.bookingMode==="inquiry"?<GlowButton
+            label={pkg.pilot?"Growth-Pilot anfragen":"Elite anfragen"}
+            accent="cyan" variant="secondary"
+            onPress={()=>router.push({pathname:"/ai-influenza",params:{interest:pkg.id}})}
+          />:null}
         </GlassCard>)}
         {sandbox.data?<Text style={s.notice}>Admin-Testauftrag erstellt: {sandbox.data.orderId} · Testmodus, keine Zahlung, kein Umsatz.</Text>:null}
         {sandbox.error?<Text style={s.error}>{sandbox.error.message}</Text>:null}
@@ -244,7 +248,7 @@ export default function AiInfluenzaTeamScreen(){
 
           {activeView.id==="billing"?<GlassCard accent="cyan" style={s.card}>
             <Text style={s.sectionTitle}>Stripe & Subscriptions</Text>
-            <Text style={s.copy}>Paketpreise: {packages.map(pkg=>`${pkg.name} ${formatEuroCents(pkg.monthlyPriceCents)}`).join(" · ")||"—"}</Text>
+            <Text style={s.copy}>Paketpreise: {packages.map(pkg=>`${pkg.name} ${pkg.pilot ? formatEuroCents(pkg.pilot.priceCents) + " einmalig" : pkg.bookingMode === "checkout" ? formatEuroCents(pkg.monthlyPriceCents) : pkg.bookingMode === "inquiry" ? "auf Anfrage" : "nicht buchbar"}`).join(" · ")||"—"}</Text>
             <Text style={s.notice}>Erkannter Umsatz stammt ausschließlich aus verifizierten Stripe-Events, nicht aus Paketpreisen.</Text>
           </GlassCard>:null}
 
