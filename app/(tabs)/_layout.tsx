@@ -1,4 +1,4 @@
-import { router, Tabs, useGlobalSearchParams } from "expo-router";
+import { router, Tabs, useGlobalSearchParams, useSegments } from "expo-router";
 import { useEffect } from "react";
 
 import { useOnboarding } from "@/hooks/use-onboarding";
@@ -25,6 +25,7 @@ import { CYBERSARAH_ASSET_PACK } from "@/lib/design/cybersarah-asset-pack";
  */
 export default function TabLayout() {
   const glass = useGlassTheme();
+  const isTabsRoute = useSegments()[0] === "(tabs)";
   // Sprint 117: erster Start → Willkommensflow mit Theme-Auswahl, einmalig.
   const { status: onboardingStatus } = useOnboarding();
   // Sprint 373: Login-Bereich als Start der App — das Gate entscheidet rein
@@ -38,6 +39,8 @@ export default function TabLayout() {
   const { offer } = useGlobalSearchParams<{ offer?: string }>();
   const selectedOffer = requestedOffer(offer);
   useEffect(() => {
+    // The anchored tabs also mount behind public routes. Do not redirect from the background.
+    if (!isTabsRoute) return;
     const route = authGateRoute(gatePhase);
     if (!route) return;
     if (selectedOffer && route === "/login") {
@@ -47,7 +50,7 @@ export default function TabLayout() {
     } else {
       router.replace(route);
     }
-  }, [gatePhase, selectedOffer]);
+  }, [gatePhase, isTabsRoute, selectedOffer]);
   const { width } = useWindowDimensions();
   const wide = Platform.OS === "web" && isWideViewport(width);
 

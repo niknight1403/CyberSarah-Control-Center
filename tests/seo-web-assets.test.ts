@@ -93,6 +93,7 @@ describe("Crawler-Dateien", () => {
       "https://app.cybersarah-ki.com/ai-influenza",
       "https://app.cybersarah-ki.com/angebote",
       "https://app.cybersarah-ki.com/landing",
+      "https://app.cybersarah-ki.com/persona-studio",
     ]);
     for (const entry of urls) {
       expect(entry).toContain("<loc>");

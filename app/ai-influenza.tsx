@@ -15,8 +15,9 @@
  * ist ein Kontaktwunsch (Grundlage: Selbstauskunft), landet in der Lead-Pipeline
  * und loest keinen automatischen Versand aus.
  */
-import { router } from "expo-router";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { router, useLocalSearchParams } from "expo-router";
+import { AI_PERSONAS, getAiPersonaId, personaCheckoutAttribution } from "@/lib/ai-persona-catalog";
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { GlassBackdrop } from "@/components/glass/glass-backdrop";
@@ -34,19 +35,11 @@ import {
 } from "@/lib/ai-influenza-intro-request-logic";
 import {
   AI_INFLUENZA_ENTRY_PACKAGE_ID,
-  AI_INFLUENZA_PACKAGES,
-  isAiInfluenzaPackageBookable,
   type AiInfluenzaPackageId,
 } from "@/lib/ai-influenza-team-logic";
 import { LegalFooter } from "@/components/legal/legal-footer";
-import { buildPackageLoginPath } from "@/lib/post-login-navigation-logic";
 import { glassDepth, glassPalette, glassRadii, glassSurface } from "@/lib/design/future-glass";
 import { trpc } from "@/lib/trpc";
-
-// Gesperrte Pakete erscheinen nicht: die Sperre wirkt in UI und Checkout.
-const PACKAGE_ORDER: readonly AiInfluenzaPackageId[] = (["starter", "growth", "business"] as const).filter(
-  (packageId) => isAiInfluenzaPackageBookable(packageId),
-);
 
 function euro(cents: number) {
   return new Intl.NumberFormat("de-DE", {
@@ -59,35 +52,37 @@ function euro(cents: number) {
 const ABLAUF: readonly { step: string; detail: string }[] = [
   { step: "1 · Analyse", detail: "Wir lesen deinen Markt, deine Wettbewerber und deine bisherigen Kanaele. Ergebnis: eine belegte Ausgangslage statt Bauchgefuehl." },
   { step: "2 · Aufbau", detail: "Zielgruppe, Angebot und Preislogik werden festgelegt, die Kampagnen und Content-Pakete daraus abgeleitet." },
-  { step: "3 · Betrieb", detail: "Content, Video und Ausspielung laufen im Tageszyklus. Jede Aktion und jeder Token-Verbrauch ist im Dashboard nachvollziehbar." },
+  { step: "3 · Betrieb", detail: "Das Team bereitet die vereinbarten Inhalte vor. Veröffentlichung erst nach Freigabe; Status und Kosten bleiben nachvollziehbar." },
   { step: "4 · Auswertung", detail: "Monatlicher Report: Umsatz, Kosten, Marge je Auftrag. Was nicht traegt, fliegt raus." },
 ];
 
 export default function AiInfluenzaVerkaufsseite() {
   const styles = useMemo(() => createStyles(), []);
+  const persona = getAiPersonaId(useLocalSearchParams<{ persona?: string | string[] }>().persona);
+  const selectedPersona = persona ? AI_PERSONAS[persona] : null;
 
-  /**
-   * Gast-Kauf: kein Login, keine Registrierung. Die Adresse aus dem
-   * Erstgespraech-Formular wird vorbelegt, wenn sie schon getippt wurde —
-   * spart einen zweiten Eintrag auf der Stripe-Seite.
-   */
-  const startGuestCheckout = async (packageId: AiInfluenzaPackageId) => {
+  const sales = trpc.aiInfluenzaTeam.publicSales.useQuery(undefined, { retry: false });
+  const guestCheckout = trpc.aiInfluenzaTeam.guestCheckout.useMutation();
+  const bookingInFlight = useRef(false);
+  const [checkoutError, setCheckoutError] = useState("");
+
+  async function startGuestCheckout(packageId: AiInfluenzaPackageId) {
+    if (bookingInFlight.current || sales.isError ||
+        !sales.data?.packages.some((pkg) => pkg.id === packageId && pkg.checkoutConfigured)) return;
+    bookingInFlight.current = true;
     setCheckoutError("");
     try {
-      const typedEmail = email.trim();
-      const result = await guestCheckout.mutateAsync({
-        packageId,
-        ...(typedEmail.includes("@") ? { email: typedEmail } : {}),
-      });
+      // The payment page collects the email; the contact form is a separate purpose.
+      const attributed = personaCheckoutAttribution(persona, packageId);
+      const result = await guestCheckout.mutateAsync({ packageId, ...(attributed ? { persona: attributed } : {}) });
       await Linking.openURL(result.url);
     } catch (error) {
-      setCheckoutError(
-        error instanceof Error ? error.message : "Der Checkout konnte nicht geöffnet werden. Bitte später erneut.",
-      );
+      setCheckoutError(error instanceof Error ? error.message : "Der Checkout konnte nicht geöffnet werden.");
+    } finally {
+      bookingInFlight.current = false;
     }
-  };
-  const [checkoutError, setCheckoutError] = useState("");
-  const guestCheckout = trpc.aiInfluenzaTeam.guestCheckout.useMutation();
+  }
+
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [company, setCompany] = useState("");
@@ -159,13 +154,29 @@ export default function AiInfluenzaVerkaufsseite() {
             ))}
           </GlassCard>
 
+          <GlassCard accent="cyan" style={styles.card}>
+            <Text style={styles.kicker}>ARBEITSPROBE · FIKTIVES BRIEFING</Text>
+            <Text style={styles.small}>Eine kleine Kaffeerösterei möchte ihre neue Bohne erklären, ohne mit Rabatten oder Leistungsversprechen zu werben.</Text>
+            <Text style={styles.deliverable}>· Persona „Mira“: erklärt den Geschmack in einem kurzen Clip.</Text>
+            <Text style={styles.deliverable}>· Persona „Jules“: zeigt im Bild-Post Bohne, Mahlgrad und Zubereitung.</Text>
+            <Text style={styles.deliverable}>· Persona „Nika“: beantwortet die Frage „Für welche Brühmethode passt sie?“</Text>
+            <Text style={styles.tinyNote}>Redaktionelles Beispiel, keine Kundenreferenz und keine Aussage über erzielte Reichweite.</Text>
+          </GlassCard>
+
+          <GlowButton label="Persona-Kits in der App öffnen" accent="cyan" variant="secondary"
+            onPress={() => router.push({ pathname: "/persona-kit", params: persona ? { persona } : {} })} />
           <Text style={styles.sectionTitle}>Pakete</Text>
-          {PACKAGE_ORDER.map((packageId) => {
-            const pkg = AI_INFLUENZA_PACKAGES[packageId];
+          {selectedPersona ? <Text style={styles.small}>
+            {selectedPersona.name} · {selectedPersona.format}. Das passende Paket ist unten markiert.
+          </Text> : null}
+
+          {sales.isPending ? <Text style={styles.small} accessibilityRole="progressbar">Angebote werden geladen …</Text> : null}
+          {sales.isError ? <GlowButton label="Angebote erneut laden" onPress={() => void sales.refetch()} /> : null}
+          {!sales.isError && sales.data?.packages.map((pkg) => {
             return (
               <GlassCard key={pkg.id} accent="magenta" style={styles.card}>
                 <View style={styles.packageHead}>
-                  <Text style={styles.packageName}>{pkg.name}</Text>
+                  <Text style={styles.packageName}>{pkg.name}{selectedPersona?.packageId === pkg.id ? " · passend" : ""}</Text>
                   <Text style={styles.price}>{euro(pkg.monthlyPriceCents)}</Text>
                 </View>
                 <Text style={styles.priceNote}>pro Monat, inkl. gesetzlicher USt. · monatlich kündbar</Text>
@@ -175,16 +186,21 @@ export default function AiInfluenzaVerkaufsseite() {
                   ))}
                 </View>
                 <GlowButton
-                  label={pkg.id === AI_INFLUENZA_ENTRY_PACKAGE_ID ? `Für ${euro(pkg.monthlyPriceCents)} starten` : "Paket wählen"}
+                  label={!pkg.checkoutConfigured ? "Online-Buchung derzeit nicht verfügbar" : pkg.id === AI_INFLUENZA_ENTRY_PACKAGE_ID ? "Starter buchen" : "Growth buchen"}
                   accent="magenta"
                   variant={pkg.id === AI_INFLUENZA_ENTRY_PACKAGE_ID ? "primary" : "secondary"}
                   // Direkt zum Gast-Checkout: keine Registrierung vor der Zahlung.
-                  disabled={guestCheckout.isPending}
+                  disabled={!pkg.checkoutConfigured || guestCheckout.isPending}
                   onPress={() => void startGuestCheckout(pkg.id)}
                 />
               </GlassCard>
             );
           })}
+
+          {checkoutError ? (
+            <Text style={styles.checkoutError} accessibilityRole="alert">{checkoutError}</Text>
+          ) : null}
+          <Text style={styles.small}>Kein Konto vor dem Kauf. Du prüfst den Betrag und bestätigst selbst bei Stripe. Falls der Online-Kauf nicht verfügbar ist, kannst du ein Erstgespräch anfragen.</Text>
 
           <GlassCard accent="cyan" style={styles.card}>
             <Text style={styles.kicker}>ERSTGESPRAECH ANFRAGEN</Text>
@@ -321,17 +337,11 @@ export default function AiInfluenzaVerkaufsseite() {
             <Text style={styles.kicker}>WAS HIER NICHT PASSIERT</Text>
             <Text style={styles.small}>
               Keine Erfolgsgarantie, keine Reichweiten-Versprechen, keine versteckten Staffelpreise. Zahlungen laufen
-              ausschliesslich über Stripe; der Kauf braucht ein Konto, weil jede Lieferung einer Rechnung zugeordnet
-              werden muss. Rechnungen und Kündigung findest du im Abo-Portal.
+              ausschließlich über Stripe. Erst nach bestätigter Zahlung erhältst du den Zugang zu deinem Auftrag.
+              Rechnungen und Kündigung findest du im Abo-Portal.
             </Text>
           </GlassCard>
         
-          {checkoutError ? (
-            <Text style={styles.checkoutError} accessibilityRole="alert">
-              {checkoutError}
-            </Text>
-          ) : null}
-
           <LegalFooter context="AI Influenza Team" />
         </ScrollView>
       </ScreenContainer>

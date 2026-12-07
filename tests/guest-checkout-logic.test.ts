@@ -56,7 +56,7 @@ describe("readGuestPurchase", () => {
 describe("guestOpenIdForEmail", () => {
   it("ist stabil und unabhaengig von Gross-/Kleinschreibung", () => {
     expect(guestOpenIdForEmail("Kunde@Example.com")).toBe(guestOpenIdForEmail("kunde@example.com"));
-    expect(guestOpenIdForEmail("kunde@example.com")).toMatch(/^guest-[0-9a-f]{8}$/);
+    expect(guestOpenIdForEmail("kunde@example.com")).toMatch(/^guest-v2-[0-9a-f]{48}$/);
     expect(guestOpenIdForEmail("a@b.de")).not.toBe(guestOpenIdForEmail("c@b.de"));
   });
 });

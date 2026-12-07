@@ -8,7 +8,7 @@ import {NavDrawer,NavDrawerButton,useNavDrawer} from "@/components/responsive/na
 import { LegalFooter } from "@/components/legal/legal-footer";
 import {glassPalette,glassSurface} from "@/lib/design/future-glass";
 import {trpc} from "@/lib/trpc";
-import {useLocalSearchParams} from "expo-router";
+import {router,useLocalSearchParams} from "expo-router";
 import {resolveRequestedPackage} from "@/lib/post-login-navigation-logic";
 import {
   AI_INFLUENZA_DASHBOARD_VIEWS,
@@ -33,6 +33,7 @@ export default function AiInfluenzaTeamScreen(){
   const profit=trpc.aiInfluenzaTeam.profit.useQuery({windowDays:30},{enabled:isAdmin,retry:false,refetchInterval:60_000});
   const agents=trpc.aiInfluenzaTeam.agents.useQuery(undefined,{enabled:isAdmin,retry:false});
   const introRequests=trpc.aiInfluenzaTeam.introRequests.useQuery({limit:20},{enabled:isAdmin,retry:false,refetchInterval:60_000});
+  const personaSales=trpc.aiInfluenzaTeam.personaSales.useQuery(undefined,{enabled:isAdmin,retry:false,staleTime:60_000});
   const weekly=trpc.aiInfluenzaTeam.weeklyKpis.useQuery({weeks:8},{enabled:isAdmin,retry:false,refetchInterval:60_000});
   const priority=trpc.aiInfluenzaTeam.leadPriority.useQuery(undefined,{enabled:isAdmin,retry:false,refetchInterval:60_000});
   const media=trpc.mediaPipeline.status.useQuery(undefined,{enabled:Boolean(me.data),retry:false});
@@ -82,6 +83,7 @@ export default function AiInfluenzaTeamScreen(){
             <StatusChip label={media.data?.video.available?"Video bereit":"Video prüfen"} accent={media.data?.video.available?"green":"amber"}/>
             <StatusChip label={isAdmin?"Admin Control":"Customer View"} accent={isAdmin?"cyan":"blue"}/>
           </View>
+          <GlowButton label="Persona-Kits öffnen" accent="cyan" variant="secondary" onPress={()=>router.push("/persona-kit")}/>
         </GlassCard>
 
         {isAdmin?<GlassCard accent="green" style={s.card}>
@@ -173,6 +175,18 @@ export default function AiInfluenzaTeamScreen(){
             {(weekly.data?.report.warnings??[]).map((warning)=><Text key={warning} style={s.notice}>{warning}</Text>)}
             {(weekly.data?.forecast.notes??[]).slice(0,2).map((note)=><Text key={note} style={s.notice}>{note}</Text>)}
             {weekly.error?<Text style={s.error}>{weekly.error.message}</Text>:null}
+          </GlassCard>
+
+          <GlassCard accent="green" style={s.card}>
+            <Text style={s.sectionTitle}>Persona-Kaufwege · 30 Tage</Text>
+            <Text style={s.notice}>Nur zuordenbare Erstkäufe. Der bezahlte Bruttobetrag ist kein Gewinn, keine Auszahlung und kein wiederkehrender Umsatz.</Text>
+            {personaSales.isPending ? <Text style={s.copy}>Belege werden geladen …</Text> : null}
+            {personaSales.isError || personaSales.data?.available === false ? <Text style={s.error}>Kaufdaten nicht verfügbar.</Text> : null}
+            {personaSales.data?.personas.map((persona)=><View key={persona.id} style={s.agent}>
+              <Text style={s.agentName}>{persona.name}</Text>
+              <Text style={s.copy}>{persona.checkoutStarts} gestartete Checkouts · {persona.paidCheckouts} bestätigt bezahlt</Text>
+              <Text style={s.notice}>{persona.paidCheckouts ? formatEuroCents(persona.paidCents) : "Noch kein zuordenbarer Zahlungsbeleg"}</Text>
+            </View>)}
           </GlassCard>
 
           <GlassCard accent="cyan" style={s.card}>

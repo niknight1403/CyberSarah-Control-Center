@@ -59,7 +59,7 @@ describe("public acquisition entry", () => {
     expect(mapUrlPathToWebFile("/angebote")).toBe("angebote.html");
     expect(sitemap).toContain("<loc>https://app.cybersarah-ki.com/angebote</loc>");
     expect(html).toContain('<link rel="canonical" href="https://app.cybersarah-ki.com/angebote">');
-    for (const route of ["/landing", "/ai-influenza", "/impressum", "/datenschutz", "/agb"]) {
+    for (const route of ["/landing", "/persona-studio", "/impressum", "/datenschutz", "/agb"]) {
       expect(html).toContain(`href="${route}"`);
     }
     expect(html).not.toMatch(/<script|<iframe|\d+\s?€/i);

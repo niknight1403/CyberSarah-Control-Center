@@ -8,7 +8,8 @@ export function verifiedAiInfluenzaDeliveryCount(
   expectedOrderId: string,
   expectedTaskKind: string,
 ): number {
-  if (!result || result.deliveryVerified !== true || result.customerApproved !== true ||
+  if (!result || result.delivery === "preview-only" || result.delivery === "draft-only" ||
+      result.deliveryVerified !== true || result.customerApproved !== true ||
       result.orderId !== expectedOrderId || result.taskKind !== expectedTaskKind) return 0;
   if (typeof result.approvedBy !== "string" || !result.approvedBy.trim() ||
       typeof result.approvedAt !== "string" || !Number.isFinite(Date.parse(result.approvedAt)) ||
