@@ -15,8 +15,8 @@
  * ist ein Kontaktwunsch (Grundlage: Selbstauskunft), landet in der Lead-Pipeline
  * und loest keinen automatischen Versand aus.
  */
-import { router } from "expo-router";
-import { useMemo, useState } from "react";
+import { useLocalSearchParams } from "expo-router";
+import { useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { GlassBackdrop } from "@/components/glass/glass-backdrop";
@@ -34,19 +34,16 @@ import {
 } from "@/lib/ai-influenza-intro-request-logic";
 import {
   AI_INFLUENZA_ENTRY_PACKAGE_ID,
+  AI_INFLUENZA_GROWTH_PILOT,
+  aiInfluenzaBookingMode,
   AI_INFLUENZA_PACKAGES,
-  isAiInfluenzaPackageBookable,
   type AiInfluenzaPackageId,
 } from "@/lib/ai-influenza-team-logic";
 import { LegalFooter } from "@/components/legal/legal-footer";
-import { buildPackageLoginPath } from "@/lib/post-login-navigation-logic";
 import { glassDepth, glassPalette, glassRadii, glassSurface } from "@/lib/design/future-glass";
 import { trpc } from "@/lib/trpc";
 
-// Gesperrte Pakete erscheinen nicht: die Sperre wirkt in UI und Checkout.
-const PACKAGE_ORDER: readonly AiInfluenzaPackageId[] = (["starter", "growth", "business"] as const).filter(
-  (packageId) => isAiInfluenzaPackageBookable(packageId),
-);
+const PACKAGE_ORDER = ["starter", "growth", "elite"] as const;
 
 function euro(cents: number) {
   return new Intl.NumberFormat("de-DE", {
@@ -65,20 +62,14 @@ const ABLAUF: readonly { step: string; detail: string }[] = [
 
 export default function AiInfluenzaVerkaufsseite() {
   const styles = useMemo(() => createStyles(), []);
+  const scroll = useRef<ScrollView>(null);
+  const introOffset = useRef(0);
 
-  /**
-   * Gast-Kauf: kein Login, keine Registrierung. Die Adresse aus dem
-   * Erstgespraech-Formular wird vorbelegt, wenn sie schon getippt wurde —
-   * spart einen zweiten Eintrag auf der Stripe-Seite.
-   */
   const startGuestCheckout = async (packageId: AiInfluenzaPackageId) => {
+    if (aiInfluenzaBookingMode(packageId) !== "checkout" || guestCheckout.isPending) return;
     setCheckoutError("");
     try {
-      const typedEmail = email.trim();
-      const result = await guestCheckout.mutateAsync({
-        packageId,
-        ...(typedEmail.includes("@") ? { email: typedEmail } : {}),
-      });
+      const result = await guestCheckout.mutateAsync({ packageId });
       await Linking.openURL(result.url);
     } catch (error) {
       setCheckoutError(
@@ -92,7 +83,14 @@ export default function AiInfluenzaVerkaufsseite() {
   const [email, setEmail] = useState("");
   const [company, setCompany] = useState("");
   const [goal, setGoal] = useState("");
-  const [packageChoice, setPackageChoice] = useState<AiInfluenzaIntroPackageChoice>("unsure");
+  const { interest } = useLocalSearchParams<{ interest?: string }>();
+  const [packageChoice, setPackageChoice] = useState<AiInfluenzaIntroPackageChoice>(
+    interest === "growth" || interest === "elite" ? interest : "unsure",
+  );
+  function chooseInquiry(packageId: "growth" | "elite") {
+    setPackageChoice(packageId);
+    scroll.current?.scrollTo({ y: introOffset.current, animated: true });
+  }
   const [preferredWindow, setPreferredWindow] = useState<AiInfluenzaIntroWindow>("flexibel");
   const [consent, setConsent] = useState(false);
   const [confirmation, setConfirmation] = useState("");
@@ -137,7 +135,7 @@ export default function AiInfluenzaVerkaufsseite() {
   return (
     <GlassBackdrop accent="magenta">
       <ScreenContainer edges={["top", "left", "right"]} containerClassName="bg-transparent" safeAreaClassName="bg-transparent">
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <ScrollView ref={scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           <View style={styles.header}>
             <Text style={styles.eyebrow}>CYBERSARAH · AI INFLUENZA TEAM</Text>
             <Text style={styles.title}>Ein KI-Marketing-Team, das seine Arbeit belegt.</Text>
@@ -162,30 +160,31 @@ export default function AiInfluenzaVerkaufsseite() {
           <Text style={styles.sectionTitle}>Pakete</Text>
           {PACKAGE_ORDER.map((packageId) => {
             const pkg = AI_INFLUENZA_PACKAGES[packageId];
+            const pilot = packageId === "growth" ? AI_INFLUENZA_GROWTH_PILOT : null;
             return (
               <GlassCard key={pkg.id} accent="magenta" style={styles.card}>
                 <View style={styles.packageHead}>
-                  <Text style={styles.packageName}>{pkg.name}</Text>
-                  <Text style={styles.price}>{euro(pkg.monthlyPriceCents)}</Text>
+                  <Text style={styles.packageName}>{pilot ? "Growth-Pilot" : pkg.name}</Text>
+                  <Text style={styles.price}>{packageId === "elite" ? "Auf Anfrage" : euro(pilot?.priceCents ?? pkg.monthlyPriceCents)}</Text>
                 </View>
-                <Text style={styles.priceNote}>pro Monat, inkl. gesetzlicher USt. · monatlich kündbar</Text>
+                <Text style={styles.priceNote}>{pilot ? "Einmalig für 30 Tage, inkl. gesetzlicher USt. · keine automatische Verlängerung" : packageId === "elite" ? "Leistung, Kapazität und Preis nach gemeinsamer Abstimmung. Kein Direktkauf." : "pro Monat, inkl. gesetzlicher USt. · monatlich kündbar"}</Text>
                 <View style={styles.deliverables}>
-                  {pkg.deliverables.map((item) => (
+                  {(pilot?.deliverables ?? pkg.deliverables).map((item) => (
                     <Text key={item} style={styles.deliverable}>· {item}</Text>
                   ))}
                 </View>
                 <GlowButton
-                  label={pkg.id === AI_INFLUENZA_ENTRY_PACKAGE_ID ? `Für ${euro(pkg.monthlyPriceCents)} starten` : "Paket wählen"}
+                  label={packageId === "growth" ? "Growth-Pilot anfragen" : packageId === "elite" ? "Elite anfragen" : `Für ${euro(pkg.monthlyPriceCents)} starten`}
                   accent="magenta"
                   variant={pkg.id === AI_INFLUENZA_ENTRY_PACKAGE_ID ? "primary" : "secondary"}
-                  // Direkt zum Gast-Checkout: keine Registrierung vor der Zahlung.
-                  disabled={guestCheckout.isPending}
-                  onPress={() => void startGuestCheckout(pkg.id)}
+                  disabled={packageId === "starter" && guestCheckout.isPending}
+                  onPress={() => packageId === "starter" ? void startGuestCheckout("starter") : chooseInquiry(packageId)}
                 />
               </GlassCard>
             );
           })}
 
+          <View onLayout={(event) => { introOffset.current = event.nativeEvent.layout.y; }}>
           <GlassCard accent="cyan" style={styles.card}>
             <Text style={styles.kicker}>ERSTGESPRAECH ANFRAGEN</Text>
             <Text style={styles.small}>
@@ -316,13 +315,12 @@ export default function AiInfluenzaVerkaufsseite() {
               Pflicht sind Name, E-Mail und die Einwilligung. Ohne Einwilligung wird nichts gespeichert.
             </Text>
           </GlassCard>
+          </View>
 
           <GlassCard accent="purple" style={styles.card}>
             <Text style={styles.kicker}>WAS HIER NICHT PASSIERT</Text>
             <Text style={styles.small}>
-              Keine Erfolgsgarantie, keine Reichweiten-Versprechen, keine versteckten Staffelpreise. Zahlungen laufen
-              ausschliesslich über Stripe; der Kauf braucht ein Konto, weil jede Lieferung einer Rechnung zugeordnet
-              werden muss. Rechnungen und Kündigung findest du im Abo-Portal.
+              Keine Erfolgsgarantie und keine Reichweitenversprechen. Eine Anfrage löst keine Zahlung aus. Beim Growth-Pilot stimmen wir Kanal, Leistungen und Starttermin vor der Buchung ab. Werbebudget und laufende Kanalbetreuung sind nicht enthalten.
             </Text>
           </GlassCard>
         

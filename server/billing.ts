@@ -27,7 +27,7 @@ import { refundCreditsForCharge } from "./credit-ledger";
 import { findCreditPack, stripePriceIdFor } from "../lib/pricing-config";
 import { buildGuestCheckoutMetadata } from "../lib/guest-checkout-logic";
 import { canStartNewAccountSubscription, isAiInfluenzaSubscription, subscriptionBlocksAccountCheckout } from "../lib/account-subscription-logic";
-import {buildAiInfluenzaStripeLineItem,type AiInfluenzaPackageId} from "../lib/ai-influenza-team-logic";
+import {aiInfluenzaBookingBlockReason,buildAiInfluenzaStripeLineItem,type AiInfluenzaPackageId} from "../lib/ai-influenza-team-logic";
 import {recordAiInfluenzaInvoice,syncAiInfluenzaSubscription} from "./ai-influenza-stripe-sync";
 
 // Sekretaere und Restricted Keys sind beide gueltig: Restricted Keys
@@ -715,6 +715,8 @@ export async function createAiInfluenzaPackageCheckoutSession(
   packageId:AiInfluenzaPackageId,
   orderId:string,
 ){
+  const bookingBlock=aiInfluenzaBookingBlockReason(packageId);
+  if(bookingBlock)throw new Error(bookingBlock);
   const stripe=assertLiveStripeConfiguration();
   const customerId=user.stripeCustomerId||(
     await stripe.customers.create({
@@ -764,6 +766,8 @@ export async function createAiInfluenzaGuestCheckoutSession(input:{
   orderId:string;
   email?:string|null;
 }){
+  const bookingBlock=aiInfluenzaBookingBlockReason(input.packageId);
+  if(bookingBlock)throw new Error(bookingBlock);
   const stripe=assertLiveStripeConfiguration();
   const baseUrl=getAppBaseUrl();
   const metadata=buildGuestCheckoutMetadata({
