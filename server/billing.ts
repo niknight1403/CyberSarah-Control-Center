@@ -26,6 +26,7 @@ import { CONVERSION_EVENT_TYPES, recordConversionEvent } from "./conversion-trac
 import { refundCreditsForCharge } from "./credit-ledger";
 import { findCreditPack, stripePriceIdFor } from "../lib/pricing-config";
 import { matchesAiInfluenzaAdvertisedPrice } from "./ai-influenza-public-sales";
+import { personaCheckoutAttribution, type AiPersonaId } from "../lib/ai-persona-catalog";
 import { buildGuestCheckoutMetadata, hasPaidAiInfluenzaGuestCheckout } from "../lib/guest-checkout-logic";
 import {buildAiInfluenzaStripeLineItem,type AiInfluenzaPackageId} from "../lib/ai-influenza-team-logic";
 import {recordAiInfluenzaInvoice,syncAiInfluenzaSubscription} from "./ai-influenza-stripe-sync";
@@ -463,6 +464,8 @@ async function bookCheckoutEvent(event: Stripe.Event): Promise<void> {
   }
   if (provision.applied) {
     // Abgeschlossener Checkout als Conversion-Event: Grundlage der KPI-Auswertung.
+    const persona = event.livemode === true && hasPaidAiInfluenzaGuestCheckout(session)
+      ? personaCheckoutAttribution(session.metadata?.persona, session.metadata?.packageId) : null;
     await recordConversionEvent({
       eventType: CONVERSION_EVENT_TYPES.checkoutCompleted,
       orderKey: `checkout_completed:${session.id ?? event.id ?? "unbekannt"}`,
@@ -472,6 +475,7 @@ async function bookCheckoutEvent(event: Stripe.Event): Promise<void> {
         guest: session.metadata?.guest === "1",
         packageId: session.metadata?.packageId ?? null,
         plan: provision.kind === "plan" ? provision.plan : null,
+        ...(persona ? { persona, personaPaidVerified: true } : {}),
       },
     });
     console.info(
@@ -766,6 +770,7 @@ export async function createAiInfluenzaGuestCheckoutSession(input:{
   packageId:AiInfluenzaPackageId;
   orderId:string;
   email?:string|null;
+  persona?: AiPersonaId | null;
 }){
   const stripe=assertLiveStripeConfiguration();
   const baseUrl=getAppBaseUrl();
@@ -780,6 +785,8 @@ export async function createAiInfluenzaGuestCheckoutSession(input:{
     packageId:input.packageId,
     orderId:input.orderId,
   });
+  const persona = personaCheckoutAttribution(input.persona, input.packageId);
+  if (persona) metadata.persona = persona;
   const prefilledEmail=(input.email??"").trim().toLowerCase();
   const session=await stripe.checkout.sessions.create({
     mode:"subscription",

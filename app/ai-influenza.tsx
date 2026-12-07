@@ -16,6 +16,8 @@
  * und loest keinen automatischen Versand aus.
  */
 import { useMemo, useRef, useState } from "react";
+import { useLocalSearchParams } from "expo-router";
+import { AI_PERSONAS, getAiPersonaId, personaCheckoutAttribution } from "@/lib/ai-persona-catalog";
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { GlassBackdrop } from "@/components/glass/glass-backdrop";
@@ -56,6 +58,8 @@ const ABLAUF: readonly { step: string; detail: string }[] = [
 
 export default function AiInfluenzaVerkaufsseite() {
   const styles = useMemo(() => createStyles(), []);
+  const persona = getAiPersonaId(useLocalSearchParams<{ persona?: string | string[] }>().persona);
+  const selectedPersona = persona ? AI_PERSONAS[persona] : null;
 
   const sales = trpc.aiInfluenzaTeam.publicSales.useQuery(undefined, { retry: false });
   const guestCheckout = trpc.aiInfluenzaTeam.guestCheckout.useMutation();
@@ -69,7 +73,8 @@ export default function AiInfluenzaVerkaufsseite() {
     setCheckoutError("");
     try {
       // The payment page collects the email; the contact form is a separate purpose.
-      const result = await guestCheckout.mutateAsync({ packageId });
+      const attributed = personaCheckoutAttribution(persona, packageId);
+      const result = await guestCheckout.mutateAsync({ packageId, ...(attributed ? { persona: attributed } : {}) });
       await Linking.openURL(result.url);
     } catch (error) {
       setCheckoutError(error instanceof Error ? error.message : "Der Checkout konnte nicht geöffnet werden.");
@@ -159,13 +164,17 @@ export default function AiInfluenzaVerkaufsseite() {
           </GlassCard>
 
           <Text style={styles.sectionTitle}>Pakete</Text>
+          {selectedPersona ? <Text style={styles.small}>
+            {selectedPersona.name} · {selectedPersona.format}. Das passende Paket ist unten markiert.
+          </Text> : null}
+
           {sales.isPending ? <Text style={styles.small} accessibilityRole="progressbar">Angebote werden geladen …</Text> : null}
           {sales.isError ? <GlowButton label="Angebote erneut laden" onPress={() => void sales.refetch()} /> : null}
           {!sales.isError && sales.data?.packages.map((pkg) => {
             return (
               <GlassCard key={pkg.id} accent="magenta" style={styles.card}>
                 <View style={styles.packageHead}>
-                  <Text style={styles.packageName}>{pkg.name}</Text>
+                  <Text style={styles.packageName}>{pkg.name}{selectedPersona?.packageId === pkg.id ? " · passend" : ""}</Text>
                   <Text style={styles.price}>{euro(pkg.monthlyPriceCents)}</Text>
                 </View>
                 <Text style={styles.priceNote}>pro Monat, inkl. gesetzlicher USt. · monatlich kündbar</Text>
