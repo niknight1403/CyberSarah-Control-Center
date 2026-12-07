@@ -90,6 +90,10 @@ jobs:
 
       - name: ffmpeg bereitstellen (falls im Runner nicht vorhanden)
         run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - name: Persona-Medien und Offline-Kits prüfen
+        run: |
+          node scripts/generate-persona-kit-content.mjs --check
+          node scripts/render-persona-previews.mjs --verify
       - name: AI-Influenza-Video-Paket zu MP4 rendern (ffmpeg)
         run: npx tsx scripts/test-ai-influenza-video-render.ts
       - name: Coverage-Bericht als Artifact hochladen

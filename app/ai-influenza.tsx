@@ -16,7 +16,7 @@
  * und loest keinen automatischen Versand aus.
  */
 import { useMemo, useRef, useState } from "react";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { AI_PERSONAS, getAiPersonaId, personaCheckoutAttribution } from "@/lib/ai-persona-catalog";
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
@@ -163,6 +163,8 @@ export default function AiInfluenzaVerkaufsseite() {
             <Text style={styles.tinyNote}>Redaktionelles Beispiel, keine Kundenreferenz und keine Aussage über erzielte Reichweite.</Text>
           </GlassCard>
 
+          <GlowButton label="Persona-Kits in der App öffnen" accent="cyan" variant="secondary"
+            onPress={() => router.push({ pathname: "/persona-kit", params: persona ? { persona } : {} })} />
           <Text style={styles.sectionTitle}>Pakete</Text>
           {selectedPersona ? <Text style={styles.small}>
             {selectedPersona.name} · {selectedPersona.format}. Das passende Paket ist unten markiert.

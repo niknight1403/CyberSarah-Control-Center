@@ -8,7 +8,7 @@ import {NavDrawer,NavDrawerButton,useNavDrawer} from "@/components/responsive/na
 import { LegalFooter } from "@/components/legal/legal-footer";
 import {glassPalette,glassSurface} from "@/lib/design/future-glass";
 import {trpc} from "@/lib/trpc";
-import {useLocalSearchParams} from "expo-router";
+import {router,useLocalSearchParams} from "expo-router";
 import {resolveRequestedPackage} from "@/lib/post-login-navigation-logic";
 import {
   AI_INFLUENZA_DASHBOARD_VIEWS,
@@ -83,6 +83,7 @@ export default function AiInfluenzaTeamScreen(){
             <StatusChip label={media.data?.video.available?"Video bereit":"Video prüfen"} accent={media.data?.video.available?"green":"amber"}/>
             <StatusChip label={isAdmin?"Admin Control":"Customer View"} accent={isAdmin?"cyan":"blue"}/>
           </View>
+          <GlowButton label="Persona-Kits öffnen" accent="cyan" variant="secondary" onPress={()=>router.push("/persona-kit")}/>
         </GlassCard>
 
         {isAdmin?<GlassCard accent="green" style={s.card}>

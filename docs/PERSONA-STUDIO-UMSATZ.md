@@ -6,6 +6,16 @@
 - **Bestehende Produktion:** Die Persona-Seiten führen zu Starter (299 € monatlich) oder Growth (999 € monatlich) aus dem bestehenden Katalog. Keine automatische Preisänderung und kein neuer Live-Stripe-Preis. Erst die Paketwahl öffnet den konfigurierten Checkout; Kundinnen und Kunden bestätigen bei Stripe.
 - **Messung ohne neuen Tracker:** Die feste Persona-ID ist ein Angebots-Label, keine Personendaten. Das Admin-Dashboard unterscheidet zuordenbare Checkout-Starts von über Stripe bestätigten Erstkäufen. Kein Monatsumsatz, Nettoerlös oder Bankeingang aus diesen Zahlen ableiten. Unbekannte oder nicht passende Persona-IDs ändern das Paket nicht.
 
+## Kits ohne Verbindung in der App
+
+Im AI Influenza Team oder in der Verkaufsansicht auf **Persona-Kits** tippen. Die drei vollständigen Texte sind im App-Bundle, nicht hinter einer Kontenanmeldung oder einem Netzzugriff. Das Web kann den vollständigen Markdown-Text kopieren; auf Android und iOS öffnet sich die Teilen-Auswahl. Nach Änderungen an den öffentlichen Dateien `node scripts/generate-persona-kit-content.mjs` ausführen; der Test prüft die Dateigleichheit.
+
+## Medien-Vorschauen ohne Provider
+
+Jede Persona enthält ein eigenes gekennzeichnetes KI-Porträt und einen lokal abspielbaren, stummen 7-Sekunden-Clip mit bewegtem Bildausschnitt und Texteinblendungen. Es sind keine sprechenden Avatare und keine ausgelieferten Kundenaufträge.
+
+`node scripts/render-persona-previews.mjs` baut Vorschauen aus den eigenen Porträts und festen redaktionellen Texten mit FFmpeg. `--verify` kontrolliert Codec, Format, Dauer, Dateigröße, Prüfsummen und vollständige Dekodierung. Die CI ruft nur den Prüfmodus auf; keine Provider, Social-Accounts oder Uploads. Der automatische Auftragsprozess darf eine Vorschau nicht als generierte Kundenmedien oder als freigegebene Lieferung behandeln.
+
 ## Reihenfolge ohne neue Fixkosten
 
 | Modell | Nächster konkreter Schritt | Nicht automatisch aktivieren |
