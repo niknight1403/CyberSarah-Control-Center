@@ -26,6 +26,8 @@ import { secretsRouter } from "./secrets-router";
 import { wixRouter } from "./wix-router";
 import { integrationsRouter } from "./integrations-router";
 import { capabilityCatalogRouter } from "./capability-catalog-router";
+import { creatorCapabilitiesRouter } from "./creator-capabilities-router";
+import { creatorCommercialDraftsRouter } from "./creator-commercial-drafts-router";
 import { integrationHealthRouter } from "./integration-health-router";
 import { hubDraftsRouter } from "./hub-drafts-router";
 import { revenueDiscoveryRouter } from "./revenue-discovery-router";
@@ -63,6 +65,8 @@ export const appRouter = router({
   revenue: revenueRouter,
   integrations: integrationsRouter,
   capabilityCatalog: capabilityCatalogRouter,
+  creatorCapabilities: creatorCapabilitiesRouter,
+  creatorCommercialDrafts: creatorCommercialDraftsRouter,
   integrationHealth: integrationHealthRouter,
   hubDrafts: hubDraftsRouter,
   revenueDiscovery: revenueDiscoveryRouter,

@@ -31,58 +31,77 @@ import {
 import { INFLUENCER_PERSONAS, buildInfluencerPrompt } from "../lib/influencer-persona-logic";
 import { formatB2BAffinityPrompt, selectB2BAffinityBrief } from "../lib/b2b-content-affinity-logic";
 import { invokeLLM, type Message } from "./_core/llm";
+import { hunterSelected } from "./_core/hunter-gateway";
+import { createLlmRequestBudget, LlmRequestTimeout } from "./_core/llm-request-budget";
 import { openAiCompatibleChatUrl } from "../lib/managed-llm-fallback-logic";
 
 async function callDraftChatEndpoint(
   url: string,
   model: string,
   messages: Message[],
-  headers: Record<string, string> = {},
-  apiKey?: string,
+  signal: AbortSignal,
 ): Promise<string> {
   const response = await fetch(url, {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      ...headers,
-      ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
     },
     body: JSON.stringify({ model, messages, temperature: 0.2, max_tokens: 700 }),
-    signal: AbortSignal.timeout(12_000),
+    signal,
+    redirect: "error",
   });
-  if (!response.ok) throw new Error(`LLM HTTP ${response.status}`);
-  const payload = await response.json() as { choices?: Array<{ message?: { content?: unknown } }> };
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => undefined);
+    throw new Error(`LLM HTTP ${response.status}`);
+  }
+  const payload = await response.json() as { choices?: { message?: { content?: unknown } }[] };
   const content = payload.choices?.[0]?.message?.content;
   if (typeof content !== "string" || !content.trim()) throw new Error("LLM lieferte keinen Text.");
   return content.trim();
 }
 
-/** Local-first, danach ausschliesslich konfigurierte kostenlose Cloud-Route. */
-async function defaultDraftLlm(messages: Message[]): Promise<string> {
-  // Gemini/OpenAI-kompatible Gateways brauchen mindestens eine echte User-
-  // Nachricht. Reine System-Prompts funktionieren bei manchen Providern,
-  // fuehren bei Gemini aber zu "contents is not specified".
+const DRAFT_PROVIDER_MAX_MS = 18_000;
+const DRAFT_DB_RESERVE_MS = 2_000;
+
+/** Local-first within one bounded budget; explicit Hunter mode stays central. */
+export async function generateLegacyDraftText(messages: Message[], availableMs: number): Promise<string> {
+  const budgetMs = Math.min(DRAFT_PROVIDER_MAX_MS, Math.floor(availableMs));
+  const deadlineAt = performance.now() + budgetMs;
+  const budget = createLlmRequestBudget(budgetMs);
+  // Some OpenAI-compatible gateways reject system-only prompts.
   const routedMessages: Message[] = messages.some((message) => message.role !== "system")
     ? messages
     : [...messages, { role: "user", content: "Erstelle die angeforderte Ausgabe jetzt exakt im geforderten JSON-Format." }];
-  const ollamaBase = (process.env.AI_OLLAMA_BASE_URL ?? process.env.OLLAMA_BASE_URL ?? "http://127.0.0.1:11434").replace(/\/+$/, "");
-  try {
-    return await callDraftChatEndpoint(
-      openAiCompatibleChatUrl(ollamaBase),
-      process.env.AI_OLLAMA_MODEL ?? process.env.OLLAMA_MODEL ?? "qwen2.5-coder:7b",
-      routedMessages,
-    );
-  } catch {
-    // Derselbe zentrale Router wie der KI-Chat: kostenlose Provider-Kette,
-    // Health-/Quota-Rotation und Modell-Fallback. Kein zweiter URL-Pfad mehr,
-    // der von der produktiven Router-Konfiguration abweichen kann.
-    const result = await invokeLLM({ messages: routedMessages, maxTokens: 700, responseFormat: { type: "json_object" } });
-    const content = result.choices[0]?.message?.content;
-    if (typeof content !== "string" || !content.trim()) {
-      throw new Error("Zentraler LLM-Router lieferte keinen Text.");
+  if (!hunterSelected() && budgetMs >= 3_000) {
+    const ollamaBase = (process.env.AI_OLLAMA_BASE_URL ?? process.env.OLLAMA_BASE_URL ?? "http://127.0.0.1:11434").replace(/\/+$/, "");
+    try {
+      const result = await callDraftChatEndpoint(
+        openAiCompatibleChatUrl(ollamaBase),
+        process.env.AI_OLLAMA_MODEL ?? process.env.OLLAMA_MODEL ?? "qwen2.5-coder:7b",
+        routedMessages,
+        AbortSignal.any([budget, AbortSignal.timeout(Math.min(4_000, Math.floor(budgetMs / 3)))]),
+      );
+      if (budget.aborted) throw new LlmRequestTimeout();
+      return result;
+    } catch {
+      // The central router receives only the remaining time and handles failover.
     }
-    return content.trim();
   }
+  const remainingMs = Math.floor(deadlineAt - performance.now());
+  if (budget.aborted || remainingMs < 1) throw new LlmRequestTimeout();
+  const result = await invokeLLM({
+    messages: routedMessages,
+    maxTokens: 700,
+    timeoutMs: remainingMs,
+    freeOnly: true,
+    responseFormat: { type: "json_object" },
+  });
+  if (budget.aborted) throw new LlmRequestTimeout();
+  const content = result.choices[0]?.message?.content;
+  if (typeof content !== "string" || !content.trim()) {
+    throw new Error("Zentraler LLM-Router lieferte keinen Text.");
+  }
+  return content.trim();
 }
 
 /** Taeglich rotierende Themen-Samen — deterministisch, kein Zufall. */
@@ -321,7 +340,11 @@ export async function runDraftEngine(deps: DraftEngineDeps = {}): Promise<DraftE
   const startedAtMs = clock();
   const budgetMs = deps.budgetMs ?? DRAFT_ENGINE_DEFAULT_BUDGET_MS;
   const deadlineMs = startedAtMs + Math.max(budgetMs, 1);
-  const llm = deps.llm ?? defaultDraftLlm;
+  const llm = deps.llm ?? ((messages: Message[]) => {
+    const availableMs = deadlineMs - clock() - DRAFT_DB_RESERVE_MS;
+    if (availableMs < 1) throw new LlmRequestTimeout();
+    return generateLegacyDraftText(messages, availableMs);
+  });
   const db = deps.db;
 
   const result: DraftEngineRunResult = { plan: [], generated: {}, skipped: [], truncated: false };
@@ -350,7 +373,7 @@ export async function runDraftEngine(deps: DraftEngineDeps = {}): Promise<DraftE
       ? Math.min(entry.slots, missingRevenueHubs.length)
       : Math.min(entry.slots, perRunLimit);
     for (let slot = 0; slot < slots; slot++) {
-      if (clock() >= deadlineMs) {
+      if (clock() >= deadlineMs - (deps.llm ? 0 : DRAFT_DB_RESERVE_MS)) {
         result.truncated = true;
         result.skipped.push({
           kind: entry.kind,
@@ -374,6 +397,11 @@ export async function runDraftEngine(deps: DraftEngineDeps = {}): Promise<DraftE
           }
         }
       } catch (error) {
+        if (error instanceof LlmRequestTimeout && clock() >= deadlineMs - DRAFT_DB_RESERVE_MS) {
+          result.truncated = true;
+          result.skipped.push({ kind: entry.kind, reason: "Zeitbudget für Entwürfe erreicht. Rest folgt im nächsten Lauf." });
+          break;
+        }
         const reason = error instanceof Error ? error.message : "unbekannter Fehler";
         result.skipped.push({ kind: entry.kind, reason });
         if (isRetryableProviderLimit(reason)) {

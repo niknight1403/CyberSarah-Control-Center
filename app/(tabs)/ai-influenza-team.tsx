@@ -2,6 +2,9 @@ import {useMemo,useState} from "react";
 import {Linking,Pressable,ScrollView,StyleSheet,Text,View} from "react-native";
 import {ScreenContainer} from "@/components/screen-container";
 import { AutonomousDraftsCard } from "@/components/glass/autonomous-drafts";
+import { CreatorCapabilitiesCard } from "@/components/glass/creator-capabilities-card";
+import { CreatorGrowthFeedbackCard } from "@/components/glass/creator-growth-feedback-card";
+import { CreatorCommercialDraftsCard } from "@/components/glass/creator-commercial-drafts-card";
 import {GlassBackdrop} from "@/components/glass/glass-backdrop";
 import {GlassCard,GlowButton,StatusChip} from "@/components/glass/glass-primitives";
 import {NavDrawer,NavDrawerButton,useNavDrawer} from "@/components/responsive/nav-drawer";
@@ -196,6 +199,9 @@ export default function AiInfluenzaTeamScreen(){
 
           {/* Content-Entwuerfe des Funnels: Freigabe bleibt beim Menschen. */}
           <AutonomousDraftsCard kinds={["content"]} accent="cyan" />
+          <CreatorCommercialDraftsCard />
+          <CreatorCapabilitiesCard />
+          <CreatorGrowthFeedbackCard />
 
           <GlassCard accent="magenta" style={s.card}>
             <Text style={s.sectionTitle}>Erstgespräche von der Verkaufsseite</Text>

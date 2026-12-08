@@ -3,42 +3,72 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 
 import { GlassCard, StatusChip } from "@/components/glass/glass-primitives";
 import { glassPalette, glassSurface } from "@/lib/design/future-glass";
+import { creatorErrorCode, creatorMutationOptions, creatorQueryOptions } from "@/lib/creator-request-deadline";
 import { trpc } from "@/lib/trpc";
 import { growthAdminStatus } from "@/lib/growth-admin-status";
 
 export function RevenueAutopilotCard() {
   const styles = useMemo(() => createStyles(), []);
   const [runFeedback, setRunFeedback] = useState<string | null>(null);
-  const me = trpc.auth.me.useQuery(undefined, { staleTime: 60_000 });
-  const isAdmin = me.data?.role === "admin";
+  const me = trpc.auth.me.useQuery(undefined, { ...creatorQueryOptions, staleTime: 60_000 });
+  const isAdmin = me.data?.role === "admin" && !me.isError;
   const overview = trpc.controlCenterAutopilot.overview.useQuery(undefined, {
+    ...creatorQueryOptions,
     enabled: isAdmin,
-    retry: false,
     staleTime: 30_000,
     refetchInterval: 120_000,
   });
-  const throughput = trpc.revenueOsV2.throughput.useQuery(undefined, { enabled: isAdmin, retry: false, staleTime: 30_000, refetchInterval: 60_000 });
-  const b2b = trpc.growthNetwork.b2bOverview.useQuery(undefined, { enabled: isAdmin, retry: false, staleTime: 30_000, refetchInterval: 120_000 });
-  const learning = trpc.growthNetwork.influencerLearning.useQuery(undefined, { enabled: isAdmin, retry: false, staleTime: 30_000, refetchInterval: 120_000 });
-  const learningLoop = trpc.growthNetwork.learningLoopStatus.useQuery(undefined, { enabled: isAdmin, retry: false, staleTime: 15_000, refetchInterval: 60_000 });
-  const growth = trpc.controlCenterAutopilot.growthOverview.useQuery(undefined, { enabled: isAdmin, retry: false, staleTime: 30_000, refetchInterval: 120_000 });
-  const growthRuntime = trpc.controlCenterAutopilot.growthRuntimeStatus.useQuery(undefined, { enabled: isAdmin, retry: false, staleTime: 30_000, refetchInterval: 60_000 });
-  const growNow = trpc.controlCenterAutopilot.growthRunNow.useMutation();
+  const throughput = trpc.revenueOsV2.throughput.useQuery(undefined, { ...creatorQueryOptions, enabled: isAdmin, staleTime: 30_000, refetchInterval: 60_000 });
+  const b2b = trpc.growthNetwork.b2bOverview.useQuery(undefined, { ...creatorQueryOptions, enabled: isAdmin, staleTime: 30_000, refetchInterval: 120_000 });
+  const learning = trpc.growthNetwork.influencerLearning.useQuery(undefined, { ...creatorQueryOptions, enabled: isAdmin, staleTime: 30_000, refetchInterval: 120_000 });
+  const learningLoop = trpc.growthNetwork.learningLoopStatus.useQuery(undefined, { ...creatorQueryOptions, enabled: isAdmin, staleTime: 15_000, refetchInterval: 60_000 });
+  const growth = trpc.controlCenterAutopilot.growthOverview.useQuery(undefined, { ...creatorQueryOptions, enabled: isAdmin, staleTime: 30_000, refetchInterval: 120_000 });
+  const growthRuntime = trpc.controlCenterAutopilot.growthRuntimeStatus.useQuery(undefined, { ...creatorQueryOptions, enabled: isAdmin, staleTime: 30_000, refetchInterval: 60_000 });
+  const growNow = trpc.controlCenterAutopilot.growthRunNow.useMutation(creatorMutationOptions);
   const growthHealth = growth.data ? growthAdminStatus(growth.data.quality, growth.data.runtime, growth.data.enabled) : null;
-  const run = trpc.controlCenterAutopilot.runNow.useMutation();
+  const run = trpc.controlCenterAutopilot.runNow.useMutation(creatorMutationOptions);
   const utils = trpc.useUtils();
 
+  if (me.isError) return (
+    <GlassCard accent="cyan" style={styles.card}>
+      <Text style={styles.title}>Autonome Analyse, Reichweite & Revenue</Text>
+      <Text style={styles.error} accessibilityRole="alert">Anmeldung konnte nicht geprüft werden [{creatorErrorCode(me.error)}].</Text>
+      <Pressable accessibilityRole="button" disabled={me.isFetching} style={styles.button} onPress={() => void me.refetch()}>
+        <Text style={styles.buttonText}>Anmeldung erneut prüfen</Text>
+      </Pressable>
+    </GlassCard>
+  );
   if (!isAdmin) return null;
 
   const data = overview.data;
-  const statusAccent = overview.isError ? "red" : overview.isLoading || !data ? "cyan" : data.status === "healthy" ? "green" : "amber";
-  const statusLabel = overview.isError ? "Fehler beim Laden" : overview.isLoading ? "Lädt" : data?.status === "healthy"
+  const statusAccent = overview.isError ? (data ? "amber" : "red") : overview.isLoading || !data ? "cyan" : data.status === "healthy" ? "green" : "amber";
+  const statusLabel = overview.isError ? (data ? "Letzter geladener Stand" : "Fehler beim Laden") : overview.isLoading ? "Lädt" : data?.status === "healthy"
     ? "stabil"
     : data?.status === "instrument"
       ? "Messung ausbauen"
       : data?.status === "optimize"
         ? "Optimierung aktiv"
-        : "wird geprüft";
+        : "Keine Daten";
+  const modules = [throughput, b2b, learning, learningLoop, growth, growthRuntime];
+  const anyRefreshing = overview.isFetching || modules.some(query => query.isFetching);
+  const partialErrors = [
+    { label: "Revenue-Supervisor", query: throughput },
+    { label: "B2B-Netzwerk", query: b2b },
+    { label: "Creator-Daten", query: learning },
+    { label: "KI-Lernen", query: learningLoop },
+    { label: "Growth Pulse", query: growth },
+    { label: "Laufzeitstatus", query: growthRuntime },
+  ].filter(({ query }) => query.isError);
+  const refresh = async () => {
+    const [main, growthResult] = await Promise.all([
+      overview.refetch(), growth.refetch(), throughput.refetch(), b2b.refetch(),
+      learning.refetch(), learningLoop.refetch(), growthRuntime.refetch(),
+    ]);
+    if (main.isSuccess) run.reset();
+    if (growthResult.isSuccess) growNow.reset();
+  };
+  const runDisabled = run.isPending || overview.isFetching || overview.isError || !data || Boolean(run.error);
+  const growthDisabled = growNow.isPending || growth.isFetching || growth.isError || !growth.data?.enabled || growth.data.quality.status === "blocked" || Boolean(growNow.error);
 
   return (
     <GlassCard accent="cyan" glow={2} style={styles.card}>
@@ -58,9 +88,23 @@ export function RevenueAutopilotCard() {
           <ActivityIndicator color={glassPalette.cyan} />
           <Text style={styles.note}>Revenue-Signale werden ausgewertet …</Text>
         </View>
-      ) : overview.isError ? (
-        <Text style={styles.error}>Autopilot-Daten nicht verfügbar: {overview.error.message}</Text>
-      ) : data ? (
+      ) : null}
+      {overview.isError ? (
+        <Text style={styles.error} accessibilityRole="alert">
+          Autopilot-Daten nicht verfügbar [{creatorErrorCode(overview.error)}].
+          {data ? " Angezeigt wird der letzte geladene Stand." : ""}
+        </Text>
+      ) : null}
+      {data && anyRefreshing ? (
+        <Text style={styles.note} accessibilityLiveRegion="polite">Letzter geladener Stand; Daten werden aktualisiert …</Text>
+      ) : null}
+      {partialErrors.map(({ label, query }) => (
+        <Text key={label} style={styles.error} accessibilityRole="alert">
+          {label}: {query.data ? "letzter geladener Stand" : "keine Daten"} [{creatorErrorCode(query.error)}].
+        </Text>
+      ))}
+      {!data && !overview.isLoading && !overview.isError ? <Text style={styles.note}>Keine Autopilot-Daten vorhanden.</Text> : null}
+      {data ? (
         <>
           <View style={styles.metrics}>
             <Metric label="MRR" value={data.snapshot.mrrEur === null ? "—" : `${data.snapshot.mrrEur.toLocaleString("de-DE", { maximumFractionDigits: 0 })} €`} />
@@ -79,7 +123,7 @@ export function RevenueAutopilotCard() {
             <StatusChip
               label={throughput.isError ? "Supervisor-Fehler" : throughput.isLoading ? "Prüft" : throughput.data?.status === "scale" ? "Revenue-Pfade stabil" : "Revenue-Reparatur"}
               accent={throughput.isError ? "red" : throughput.data?.status === "scale" ? "green" : "amber"}
-              live={Boolean(throughput.data && throughput.data.status === "scale")}
+              live={Boolean(throughput.data && !overview.isError && !throughput.isError && throughput.data.status === "scale")}
             />
             {throughput.data ? (
               <>
@@ -110,7 +154,7 @@ export function RevenueAutopilotCard() {
                 )}
               </>
             ) : throughput.isError ? (
-              <Text style={styles.error}>Revenue Supervisor nicht verfügbar: {throughput.error.message}</Text>
+              <Text style={styles.error}>Revenue Supervisor nicht verfügbar: [{creatorErrorCode(throughput.error)}]</Text>
             ) : (
               <Text style={styles.note}>Prüfe Funnel, Payments, Datenbank und Provider-Kapazität …</Text>
             )}
@@ -148,8 +192,8 @@ export function RevenueAutopilotCard() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Growth Pulse analysieren und Entwürfe vorbereiten"
-                  disabled={growNow.isPending || !growth.data.enabled || growth.data.quality.status === "blocked"}
-                  style={[styles.button, (growNow.isPending || !growth.data.enabled || growth.data.quality.status === "blocked") && styles.buttonDisabled]}
+                  disabled={growthDisabled}
+                  style={[styles.button, growthDisabled && styles.buttonDisabled]}
                   onPress={() => {
                     setRunFeedback(null);
                     growNow.mutate(undefined, {
@@ -167,12 +211,12 @@ export function RevenueAutopilotCard() {
                 >
                   <Text style={styles.buttonText}>{growNow.isPending ? "Werte Signale aus …" : "Growth Pulse jetzt starten"}</Text>
                 </Pressable>
-                {growNow.error ? <Text style={styles.error}>{growNow.error.message}</Text> : null}
+                {growNow.error ? <Text style={styles.error}>Laufstatus nicht bestätigt [{creatorErrorCode(growNow.error)}]. Vor dem nächsten Lauf Signale aktualisieren.</Text> : null}
                 <Text style={styles.note}>*Attributierter Umsatzwert abzüglich Refunds; Währung nicht verifiziert, kein belegter Gewinn. Veröffentlichungen, Werbeausgaben und Preisänderungen bleiben freigabepflichtig.</Text>
               </>
             ) : growth.isError ? (
                 <>
-                  <Text style={styles.error}>Growth Pulse nicht erreichbar: {growth.error.message}</Text>
+                  <Text style={styles.error}>Growth Pulse nicht erreichbar: [{creatorErrorCode(growth.error)}]</Text>
                   <Text style={styles.note}>Serverlauf: {growthRuntime.data?.runtime.lastOutcome ?? "unbekannt"}
                     {" · "}Letzter Abschluss: {growthRuntime.data?.runtime.completedAt ?? "kein Nachweis"}
                     {" · "}Quelle: Prozessdiagnose, kein Live-Datenbeleg
@@ -183,9 +227,9 @@ export function RevenueAutopilotCard() {
           </View>
           <View style={styles.learningStrip}>
             <StatusChip
-              label={learningLoop.data?.enabled ? (learningLoop.data.lastError ? "KI-Lernen gestört" : "KI-Lernen 24/7") : "KI-Lernen aus"}
+              label={learningLoop.isError ? "Lernstatus nicht verfügbar" : learningLoop.isLoading ? "Lernstatus wird geladen" : learningLoop.data?.enabled ? (learningLoop.data.lastError ? "KI-Lernen gestört" : "KI-Lernen 24/7") : "KI-Lernen aus"}
               accent={learningLoop.data?.lastError ? "amber" : learningLoop.data?.enabled ? "green" : "red"}
-              live={Boolean(learningLoop.data?.enabled && !learningLoop.data?.lastError)}
+              live={Boolean(learningLoop.data?.enabled && !overview.isError && !learningLoop.isError && !learningLoop.data?.lastError)}
             />
             <Text style={styles.note}>
               {learningLoop.data?.lastCompletedAt
@@ -200,7 +244,7 @@ export function RevenueAutopilotCard() {
               <StatusChip
                 label={`${b2b.data.saasLoop.focus} · ${b2b.data.saasLoop.ownerPersona}`}
                 accent="magenta"
-                live
+                live={!overview.isError && !b2b.isError}
               />
               <Text style={styles.note}>
                 {b2b.data.saasLoop.title} · Metrik: {b2b.data.saasLoop.metric} · Aktuell: {String(b2b.data.saasLoop.current)}
@@ -244,13 +288,23 @@ export function RevenueAutopilotCard() {
         </>
       ) : null}
 
-      {run.error ? <Text style={styles.error} accessibilityRole="alert">{run.error.message}</Text> : null}
+      {run.error ? <Text style={styles.error} accessibilityRole="alert">Laufstatus nicht bestätigt [{creatorErrorCode(run.error)}]. Vor dem nächsten Lauf Signale aktualisieren.</Text> : null}
       {runFeedback && !run.error ? <Text style={styles.feedback} accessibilityLiveRegion="polite">{runFeedback}</Text> : null}
 
       <Pressable
         accessibilityRole="button"
+        disabled={anyRefreshing || run.isPending || growNow.isPending}
+        onPress={() => void refresh()}
+        style={[styles.button, (anyRefreshing || run.isPending || growNow.isPending) && styles.buttonDisabled]}
+      >
+        <Text style={styles.buttonText}>
+          {overview.isError || partialErrors.length ? "Revenue-Signale erneut laden" : "Revenue-Signale aktualisieren"}
+        </Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
         accessibilityLabel="Control Center Autopilot jetzt ausführen"
-        disabled={run.isPending || overview.isLoading || overview.isError || !data}
+        disabled={runDisabled}
         onPress={() => {
           setRunFeedback(null);
           run.mutate(undefined, {
@@ -273,7 +327,7 @@ export function RevenueAutopilotCard() {
             },
           });
         }}
-        style={({ pressed }) => [styles.button, pressed && styles.buttonPressed, (run.isPending || overview.isLoading || overview.isError || !data) && styles.buttonDisabled]}
+        style={({ pressed }) => [styles.button, pressed && styles.buttonPressed, runDisabled && styles.buttonDisabled]}
       >
         <Text style={styles.buttonText}>{run.isPending ? "Autopilot optimiert …" : "Autopilot jetzt neu bewerten"}</Text>
       </Pressable>

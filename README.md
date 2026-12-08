@@ -170,3 +170,5 @@ Festgelegte Grundentscheidungen: `android/` bleibt eingecheckt und ist die Quell
 ---
 
 © CyberSarah — Wartung und Weiterentwicklung erfolgen sprintweise; jede Änderung folgt dem Akzeptanzkriterium: TypeScript sauber, volle Vitest-Suite grün, Server-Build erfolgreich, CI grün.
+
+Creator-Entwürfe, Capability-Registry und LIVE/PAPER-Feedback: [Creator Studio](docs/development/creator-workflows.md).
