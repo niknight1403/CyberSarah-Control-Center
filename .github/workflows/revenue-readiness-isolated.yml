@@ -1,7 +1,7 @@
 name: Revenue Readiness - isolated contract (not production)
 on:
   push:
-    branches: [integration/revenue-readiness-contract]
+    branches: [integration/revenue-readiness-contract, integration/ui-release-4.3.1]
     paths:
       - '.github/workflows/revenue-readiness-isolated.yml'
       - 'ops/revenue-readiness/**'
@@ -34,6 +34,13 @@ jobs:
           npm install --prefix "$cfg" --save-exact --ignore-scripts --no-audit --no-fund drizzle-kit@0.31.10 drizzle-orm@0.45.4 drizzle-zod@0.8.3 zod@3.25.76
           cd "$cfg"
           ./node_modules/.bin/drizzle-kit generate --config drizzle.config.cjs
+      - name: Verify standalone deployment contents
+        run: |
+          set -euo pipefail
+          bash ops/revenue-readiness/assemble-bundle.sh "$RUNNER_TEMP/bridge-bundle"
+          cd "$RUNNER_TEMP/bridge-bundle"
+          npm ci --dry-run --omit=dev --ignore-scripts --no-audit --no-fund
+          node --check ops/revenue-readiness/start.mjs
       - name: Verify the production probe's existing negative gates
         run: node --test scripts/revenue-readiness-bridge.test.mjs
       - name: Verify TLS, schema, ACLs and authentication with PostgreSQL 16

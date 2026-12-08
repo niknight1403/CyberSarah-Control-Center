@@ -1,0 +1,27 @@
+[Unit]
+Description=CyberSarah Revenue Readiness (read-only diagnostics)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cybersarah-readiness
+Group=cybersarah-readiness
+WorkingDirectory=/opt/cybersarah-revenue-readiness
+EnvironmentFile=/etc/cybersarah-revenue-readiness.env
+ExecStart=/usr/bin/node /opt/cybersarah-revenue-readiness/ops/revenue-readiness/start.mjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
