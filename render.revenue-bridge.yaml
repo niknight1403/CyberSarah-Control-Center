@@ -18,7 +18,7 @@ services:
         value: "1"
       - key: REVENUE_OS_INTEGRATION_HOSTED
         value: "1"
-      - key: REVENUE_OS_API_KEY
+      - key: REVENUE_OS_READINESS_KEY
         sync: false
       - key: DATABASE_URL
         sync: false

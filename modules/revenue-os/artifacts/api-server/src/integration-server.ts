@@ -10,12 +10,15 @@ import { db } from '@workspace/db';
 import { logger } from './lib/logger';
 import haraRouter from './routes/hara';
 import expansionRouter from './routes/expansion';
+import contract from './lib/readiness-contract.json';
 import { hostedRevenueBridge } from '../../../lib/db/src/revenue-bridge-hosting';
 
 const key = process.env.REVENUE_OS_API_KEY;
 const hosted = hostedRevenueBridge(process.env);
+const readinessKey = process.env.REVENUE_OS_READINESS_KEY;
+const serviceKey = hosted ? readinessKey : key;
 const port = Number(hosted ? process.env.PORT : (process.env.REVENUE_OS_INTEGRATION_PORT ?? '18741'));
-if (process.env.REVENUE_OS_INTEGRATION_ONLY !== '1' || !db || !key || key.length < 32 ||
+if (process.env.REVENUE_OS_INTEGRATION_ONLY !== '1' || !db || !serviceKey || serviceKey.length < 32 ||
     !Number.isInteger(port) || port < 1024 || port > 65535) {
   throw new Error('Revenue-Bridge-Konfiguration unvollständig, Start verweigert');
 }
@@ -24,22 +27,45 @@ app.disable('x-powered-by');
 // No generic request logging: headers can carry the bridge credential.
 app.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 app.get('/api/healthz', async (_req, res) => {
-  try {
-    if (hosted) {
-      // Parse and authorize the required reads without fetching any customer rows.
-      await db.execute(sql`SELECT id, titel, status, kanal, geschaetzter_monatsumsatz, created_at FROM public.hara_proposals LIMIT 0`);
-      await db.execute(sql`SELECT id, resultat, created_at FROM public.hara_performance LIMIT 0`);
-      await db.execute(sql`SELECT id, name, preis, waehrung, intervall, trial_tage, aktiv, reihenfolge FROM public.subscription_plans LIMIT 0`);
-      await db.execute(sql`SELECT status, trial_ende, plan_id, created_at FROM public.customer_subscriptions LIMIT 0`);
-      await db.execute(sql`SELECT betrag, status, bezahlt_am, created_at, waehrung FROM public.subscription_invoices LIMIT 0`);
-      await db.execute(sql`SELECT id, quell_produkt, ziel_produkt, aktiv, anzahl_empfohlen, anzahl_konvertiert FROM public.cross_sell_rules LIMIT 0`);
-      await db.execute(sql`SELECT status FROM public.cross_sell_recommendations LIMIT 0`);
-      await db.execute(sql`SELECT id, titel, status, kategorie, geschaetzter_umsatz, validiert, prioritaet, created_at FROM public.expansion_chancen LIMIT 0`);
-    } else await db.execute(sql`SELECT 1`);
-    res.json({ status: 'ready' });
-  }
+  try { await db.execute(sql`SELECT 1`); res.json({ status: 'ready' }); }
   catch { res.status(503).json({ status: 'unavailable' }); }
 });
+
+let checkingReadiness = false;
+let lastCheckAt = 0;
+app.get('/api/internal/revenue-readiness', async (req, res) => {
+  const supplied = Buffer.from(req.get('X-Revenue-Internal-Key') ?? '');
+  const expected = Buffer.from(readinessKey ?? '');
+  if (expected.length < 32 || supplied.length !== expected.length || !timingSafeEqual(expected, supplied)) {
+    res.sendStatus(403);
+    return;
+  }
+  if (checkingReadiness || Date.now() - lastCheckAt < 2000) {
+    res.set('Retry-After', '2').sendStatus(429);
+    return;
+  }
+  checkingReadiness = true;
+  lastCheckAt = Date.now();
+  try {
+    await db.transaction(async (tx: { execute: typeof db.execute }) => {
+      await tx.execute(sql`SET TRANSACTION READ ONLY`);
+      await tx.execute(sql`SET LOCAL statement_timeout = '500ms'`);
+      const names = Object.keys(contract.queries);
+      const tables = await tx.execute(sql`SELECT tablename FROM pg_catalog.pg_tables
+        WHERE schemaname = 'public' AND tablename IN (${sql.join(names.map(name => sql`${name}`), sql`, `)})`);
+      const found = new Set((tables.rows as { tablename: string }[]).map(row => row.tablename));
+      if (!names.every(name => found.has(name))) throw new Error('schema_incomplete');
+      for (const statement of Object.values(contract.queries)) await tx.execute(sql.raw(statement));
+    });
+    res.json({ status: 'ready', version: contract.version, tables: Object.keys(contract.queries) });
+  } catch {
+    res.status(503).json({ status: 'unavailable' });
+  } finally { checkingReadiness = false; }
+});
+
+// Hosted instances expose only health and the protected schema attestation.
+if (hosted) app.use((_req, res) => { res.sendStatus(404); });
+
 const allowed = new Set([
   'GET /api/hara/overview', 'GET /api/expansion/chancen', 'GET /api/expansion/status',
   'POST /api/hara/scan', 'POST /api/expansion/scan',
@@ -47,8 +73,8 @@ const allowed = new Set([
 app.use((req, res, next) => {
   if (!allowed.has(`${req.method} ${req.path}`)) { res.sendStatus(404); return; }
   const supplied = req.get('X-Revenue-Internal-Key') ?? '';
-  if (!supplied || Buffer.byteLength(key) !== Buffer.byteLength(supplied) ||
-      !timingSafeEqual(Buffer.from(key), Buffer.from(supplied))) {
+  if (!supplied || Buffer.byteLength(serviceKey) !== Buffer.byteLength(supplied) ||
+      !timingSafeEqual(Buffer.from(serviceKey), Buffer.from(supplied))) {
     res.sendStatus(403); return;
   }
   next();
