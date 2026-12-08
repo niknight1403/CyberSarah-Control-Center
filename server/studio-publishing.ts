@@ -22,7 +22,7 @@ export const studioScheduleInput = studioSelection.extend({
 type Selection = z.infer<typeof studioSelection>;
 const PREFIX = "studio-post:";
 
-export function studioPublicationEnabled(env = process.env) {
+export function studioPublicationEnabled(env: Readonly<Record<string, string | undefined>> = process.env) {
   return env.STUDIO_PUBLISHING_ENABLED === "1" && isAutopilotEnabled(env.PUBLISHING_AUTOPILOT);
 }
 
