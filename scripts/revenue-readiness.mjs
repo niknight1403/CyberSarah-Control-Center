@@ -122,12 +122,6 @@ async function checkFreeLlm() {
   for (const [label, url, key] of candidates) {
     if (await probeBearer(label, url, key)) return true;
   }
-  // Paid OpenAI is only a compatibility fallback, never required for readiness.
-  const openAi = process.env.OPENAI_API_KEY;
-  if (openAi && await probeBearer('OPENAI_FALLBACK', 'https://api.openai.com/v1/models?limit=1', openAi)) {
-    console.log('FREE_LLM_ROUTE: UNAVAILABLE; paid fallback reachable');
-    return true;
-  }
   console.log('FREE_LLM_ROUTE: UNAVAILABLE');
   return false;
 }
