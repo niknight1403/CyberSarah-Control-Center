@@ -1,3 +1,4 @@
+import { createLlmRequestBudget, fetchLlmWithBudget, llmAttemptSignal, LlmRequestTimeout } from "./llm-request-budget";
 import { ENV } from "./env";
 import { hunterSelected, hunterConfig, hunterChat, hunterModels, syncHunter } from "./hunter-gateway";
 
@@ -22,10 +23,10 @@ import {
   type KeyPoolEntry,
 } from "../../lib/key-rotation-logic";
 import { evaluateAndNotifyQuotaWarnings, recordProviderCall, recordProviderFailover } from "../provider-metering";
-import { diagnoseLlmPoolFailure, type LlmEndpointAttempt } from "../../lib/llm-failure-diagnostics";
+import { diagnoseLlmPoolFailure, isAuthLikeAttempt, type LlmEndpointAttempt } from "../../lib/llm-failure-diagnostics";
 import { sendOpsDiscordAlert } from "../ops-alerts";
 import { notifyTelegram } from "./telegram";
-import { providerCircuitAllows, recordProviderCircuitFailure, recordProviderCircuitSuccess, resetProviderCircuits } from "../../lib/provider-circuit-breaker-logic";
+import { abandonProviderCircuitProbe, providerCircuitAllows, providerCircuitCanAttempt, recordProviderCircuitFailure, recordProviderCircuitSuccess, resetProviderCircuits } from "../../lib/provider-circuit-breaker-logic";
 
 export type Role = "system" | "user" | "assistant" | "tool" | "function";
 
@@ -85,6 +86,10 @@ export type ToolChoice = ToolChoicePrimitive | ToolChoiceByName | ToolChoiceExpl
 
 export type InvokeParams = {
   messages: Message[];
+  /** Total provider deadline, including retries, fallback, and discovery. */
+  timeoutMs?: number;
+  /** Keep this invocation off paid routes even when the global fallback allows them. */
+  freeOnly?: boolean;
   tools?: Tool[];
   toolChoice?: ToolChoice;
   tool_choice?: ToolChoice;
@@ -330,14 +335,16 @@ const localLlmCandidates = (): LocalLlmCandidate[] => {
 };
 
 /** Erreichbarkeits-Probe gegen den OpenAI-kompatiblen /models-Endpoint. */
-async function probeLocalLlmEndpoint(baseUrl: string, apiKey?: string): Promise<boolean> {
+async function probeLocalLlmEndpoint(baseUrl: string, apiKey?: string, budget?: AbortSignal): Promise<boolean> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 4_000);
   try {
     const response = await fetch(`${baseUrl}/models`, {
-      signal: controller.signal,
+      signal: budget ? AbortSignal.any([controller.signal, budget]) : controller.signal,
+      redirect: "error",
       headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined,
     });
+    void response.body?.cancel().catch(() => undefined);
     return response.ok;
   } catch {
     return false;
@@ -347,10 +354,11 @@ async function probeLocalLlmEndpoint(baseUrl: string, apiKey?: string): Promise<
 }
 
 /** Modell-IDs eines OpenAI-kompatiblen lokalen Endpoints lesen. */
-async function listLocalLlmModelIds(baseUrl: string, apiKey?: string): Promise<string[]> {
+async function listLocalLlmModelIds(baseUrl: string, apiKey?: string, budget?: AbortSignal): Promise<string[]> {
   try {
     const response = await fetch(`${baseUrl}/models`, {
-      signal: AbortSignal.timeout(4_000),
+      signal: budget ? llmAttemptSignal(budget, 4_000) : AbortSignal.timeout(4_000),
+      redirect: "error",
       headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined,
     });
     if (!response.ok) return [];
@@ -364,9 +372,10 @@ async function listLocalLlmModelIds(baseUrl: string, apiKey?: string): Promise<s
 }
 
 /** Ersten erreichbaren lokalen Endpoint liefern (oder null). */
-async function resolveLocalManagedEndpoint(): Promise<ManagedLlmEndpoint | null> {
+async function resolveLocalManagedEndpoint(budget?: AbortSignal): Promise<ManagedLlmEndpoint | null> {
   for (const candidate of localLlmCandidates()) {
-    if (await probeLocalLlmEndpoint(candidate.baseUrl, candidate.apiKey)) {
+    if (budget?.aborted) throw new LlmRequestTimeout();
+    if (await probeLocalLlmEndpoint(candidate.baseUrl, candidate.apiKey, budget)) {
       return { url: `${candidate.baseUrl}/chat/completions`, apiKey: candidate.apiKey, source: candidate.source };
     }
   }
@@ -505,73 +514,37 @@ const normalizeResponseFormat = ({
   };
 };
 
-const RETRY_MAX_RETRIES = 4;
-const RETRY_BASE_DELAY_MS = 500;
-const RETRY_MAX_DELAY_MS = 30_000;
-
-type FetchInit = NonNullable<Parameters<typeof fetch>[1]>;
-
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-const parseRetryAfter = (value: string | null): number | undefined => {
-  if (!value) return undefined;
-  const seconds = Number(value);
-  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
-  const at = Date.parse(value);
-  return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now());
-};
-
-// Equal-jitter exponential backoff. The cap/2 floor guarantees a minimum delay so a
-// misbehaving caller loop slows down instead of hammering the upstream while it keeps
-// returning errors.
-const computeBackoffDelay = (attempt: number, retryAfterMs?: number): number => {
-  const cap = Math.min(RETRY_BASE_DELAY_MS * 2 ** attempt, RETRY_MAX_DELAY_MS);
-  const jittered = cap / 2 + Math.random() * (cap / 2);
-  return Math.min(Math.max(jittered, retryAfterMs ?? 0), RETRY_MAX_DELAY_MS);
-};
-
-// Retries non-2xx responses and network errors with exponential backoff, then returns
-// the final Response so callers keep their existing error handling.
-const fetchWithBackoff = async (url: string, init: FetchInit): Promise<Response> => {
-  let lastError: unknown;
-
-  for (let attempt = 0; attempt <= RETRY_MAX_RETRIES; attempt++) {
-    try {
-      const response = await fetch(url, { ...init, signal: init.signal ?? AbortSignal.timeout(20_000) });
-      if (response.ok || attempt === RETRY_MAX_RETRIES) {
-        return response;
-      }
-      // Sprint 85: 4xx (Auth/Quota/Modellfehler) nicht blind wiederholen —
-      // der autonome Key-Pool in invokeLLM rotiert sofort auf den naechsten
-      // Endpoint. Nur 5xx und Netzwerkfehler sind echte Retry-Kandidaten.
-      if (response.status < 500) {
-        return response;
-      }
-
-      const retryAfterMs = parseRetryAfter(response.headers.get("retry-after"));
-      try {
-        await response.body?.cancel();
-      } catch {
-        // Body already settled; nothing to clean up.
-      }
-      console.warn(
-        `LLM request retry ${attempt + 1}/${RETRY_MAX_RETRIES} after status ${response.status}`,
-      );
-      await sleep(computeBackoffDelay(attempt, retryAfterMs));
-    } catch (error) {
-      lastError = error;
-      if (attempt === RETRY_MAX_RETRIES) throw error;
-      console.warn(
-        `LLM request retry ${attempt + 1}/${RETRY_MAX_RETRIES} after network error`,
-      );
-      await sleep(computeBackoffDelay(attempt));
-    }
+async function summarizeLlmHttpFailure(response: Response, source: string): Promise<string> {
+  // Some OpenAI-compatible endpoints return an auth failure as HTTP 400.
+  // Read only a bounded prefix for that classifier; never propagate provider
+  // body text or statusText (they can include credentials or prompt material).
+  if (response.status !== 400) {
+    void response.body?.cancel().catch(() => undefined);
+    return `HTTP ${response.status}`;
   }
-
-  throw lastError instanceof Error
-    ? lastError
-    : new Error("LLM request failed after exhausting retries");
-};
+  const reader = response.body?.getReader();
+  if (!reader) return "HTTP 400";
+  const decoder = new TextDecoder();
+  let prefix = "";
+  let remaining = 4_096;
+  try {
+    while (remaining > 0) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const bytes = value.subarray(0, remaining);
+      prefix += decoder.decode(bytes, { stream: true });
+      remaining -= bytes.byteLength;
+    }
+  } catch {
+    // Preserve the actual HTTP status if the optional body is unreadable.
+  } finally {
+    void reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+  return isAuthLikeAttempt({ source, httpStatus: 400, message: prefix })
+    ? "invalid_api_key"
+    : "HTTP 400";
+}
 
 // Sprint 191 — Deterministischer Test-Hook: invokeLLM gezielt ueberschreibbar
 // (ersetzt vi.mock in development-chat-server.test.ts — unter isolate:false
@@ -592,6 +565,7 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
   if (invokeLlmOverride) {
     return invokeLlmOverride(params);
   }
+  const budget = createLlmRequestBudget(params.timeoutMs);
   const {
     messages,
     tools,
@@ -647,16 +621,22 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
   // Explicit central mode fails closed: no direct provider or local fallback.
   if (hunterSelected()) {
     const config = hunterConfig();
-    await syncHunter(config);
-    return hunterChat(config, payload);
+    // Catalog refresh supplies metadata only; do not make chat wait on it.
+    void syncHunter(config);
+    return hunterChat(config, payload, fetch, budget);
   }
 
   let candidates: ManagedLlmEndpoint[];
   try {
     candidates = resolveManagedCandidates();
+    if (params.freeOnly) {
+      // A custom OpenAI-compatible endpoint has no verifiable price contract.
+      candidates = candidates.filter((endpoint) => endpoint.source !== "custom" && isFreeManagedSource(endpoint.source));
+    }
   } catch (error) {
     // Dark-Cyber Zero-Config: ohne Cloud-Keys auf lokale LLMs ausweichen.
-    const localEndpoint = await resolveLocalManagedEndpoint();
+    const localEndpoint = await resolveLocalManagedEndpoint(budget);
+    if (budget.aborted) throw new LlmRequestTimeout();
     if (localEndpoint) {
       candidates = [localEndpoint];
     } else {
@@ -681,7 +661,7 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
   // wird trotzdem Best-Effort weitergearbeitet (Service bleibt nie stumm).
   const notQuarantined = ordered.filter((endpoint) => !isProviderQuarantined(endpoint.source));
   if (notQuarantined.length > 0) ordered = notQuarantined;
-  const circuitEligible = ordered.filter((endpoint) => providerCircuitAllows(endpoint.source));
+  const circuitEligible = ordered.filter((endpoint) => providerCircuitCanAttempt(endpoint.source));
   // Sprint 3/10 — Sind alle Cloud-Circuits offen, den Request nicht sofort
   // abbrechen: der nachgelagerte lokale/Remote-Ollama-Fallback darf noch
   // übernehmen. Damit bleibt die Gratis-Kette auch bei kollektivem Cloud-
@@ -708,7 +688,12 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
     // Sprint 385: Auto-aufgeloeste Modelle kommen als geordnete Kandidaten;
     // bei 404/400 (Modell-Ruhestand) wird der naechste Kandidat desselben
     // Endpoints probiert, bevor die Provider-Kette weiterschaltet.
-    const candidateModels = model ? [model] : resolveManagedModelCandidates(endpoint.source);
+    const configuredModels = model ? [model] : resolveManagedModelCandidates(endpoint.source);
+    const candidateModels = params.freeOnly && endpoint.source === "openrouter"
+      ? configuredModels.filter((id) => id === "openrouter/free" || id.endsWith(":free"))
+      : configuredModels;
+    if (budget.aborted) throw new LlmRequestTimeout();
+    if (!candidateModels.length || !providerCircuitAllows(endpoint.source)) continue;
     for (let modelIdx = 0; modelIdx < candidateModels.length; modelIdx += 1) {
       const attemptPayload = {
         ...payload,
@@ -717,7 +702,7 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
       const isLastModelCandidate = modelIdx === candidateModels.length - 1;
     const startedAt = Date.now();
     try {
-      const response = await fetchWithBackoff(endpoint.url, {
+      const response = await fetchLlmWithBudget(endpoint.url, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -725,11 +710,11 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
           ...(endpoint.headers ?? {}),
         },
         body: JSON.stringify(attemptPayload),
-      });
+      }, budget);
       const latencyMs = Date.now() - startedAt;
       if (!response.ok) {
-        const errorText = await response.text();
-        lastError = new Error(`LLM invoke failed: ${response.status} ${response.statusText} – ${errorText}`);
+        const errorText = await summarizeLlmHttpFailure(response, endpoint.source);
+        lastError = new Error(`LLM invoke failed: ${response.status}`);
         attempts.push({ source: endpoint.source, httpStatus: response.status, message: errorText });
         recordProviderCircuitFailure(endpoint.source, response.status, latencyMs);
         // Sprint 115: Aufruf ins Metering-Ledger (429/Auth/sonstige).
@@ -761,14 +746,20 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
         }
         break;
       }
-      recordPoolObservation(endpoint.source, { latencyMs });
+      const result = (await response.json()) as InvokeResult;
+      recordPoolObservation(endpoint.source, { latencyMs: Date.now() - startedAt });
       recordProviderCircuitSuccess(endpoint.source, latencyMs);
       recordProviderCall({ source: endpoint.source, httpStatus: response.status, networkError: false, latencyMs });
       runQuotaWarningCheck();
-      return (await response.json()) as InvokeResult;
+      return result;
       } catch (error) {
-        lastError = error;
-        attempts.push({ source: endpoint.source, httpStatus: null, message: error instanceof Error ? error.message : String(error) });
+        if (budget.aborted) {
+          abandonProviderCircuitProbe(endpoint.source);
+          throw new LlmRequestTimeout();
+        }
+        const safeError = error instanceof LlmRequestTimeout ? error : new Error("LLM provider request failed");
+        lastError = safeError;
+        attempts.push({ source: endpoint.source, httpStatus: null, message: safeError.message });
         recordProviderCircuitFailure(endpoint.source, null, Date.now() - startedAt);
         recordProviderCall({ source: endpoint.source, httpStatus: null, networkError: true, latencyMs: Date.now() - startedAt });
         recordProviderFailover({ source: endpoint.source, failoverTo: nextSource(ordered, endpoint.source) });
@@ -783,52 +774,68 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
   // offen sind. Lokale Quellen werden nicht doppelt versucht, falls der
   // Aufruf bereits im Zero-Config-Modus direkt lokal gestartet ist.
   if (!attempts.some((attempt) => attempt.source === "local-ollama" || attempt.source === "local-lmstudio")) {
-    const localEndpoint = await resolveLocalManagedEndpoint();
-    if (localEndpoint) {
+    const localEndpoint = await resolveLocalManagedEndpoint(budget);
+    if (budget.aborted) throw new LlmRequestTimeout();
+    if (localEndpoint && providerCircuitCanAttempt(localEndpoint.source)) {
       const configuredLocalModels = model ? [model] : resolveManagedModelCandidates(localEndpoint.source);
       const discoveredLocalModels = model
         ? []
-        : await listLocalLlmModelIds(localEndpoint.url.replace(/\/chat\/completions$/, ""), localEndpoint.apiKey);
+        : await listLocalLlmModelIds(localEndpoint.url.replace(/\/chat\/completions$/, ""), localEndpoint.apiKey, budget);
       const localModels = model
         ? configuredLocalModels
         : prioritizeDiscoveredLocalModels(configuredLocalModels, discoveredLocalModels);
-      for (let modelIdx = 0; modelIdx < localModels.length; modelIdx += 1) {
+      if (budget.aborted) throw new LlmRequestTimeout();
+      const acquiredLocal = localModels.length > 0 && providerCircuitAllows(localEndpoint.source);
+      for (let modelIdx = 0; acquiredLocal && modelIdx < localModels.length; modelIdx += 1) {
         const startedAt = Date.now();
         try {
-          const response = await fetchWithBackoff(localEndpoint.url, {
+          const response = await fetchLlmWithBudget(localEndpoint.url, {
             method: "POST",
             headers: {
               "content-type": "application/json",
               authorization: `Bearer ${localEndpoint.apiKey}`,
             },
             body: JSON.stringify({ ...payload, model: localModels[modelIdx] }),
-          });
+          }, budget);
           const latencyMs = Date.now() - startedAt;
           if (response.ok) {
+            const result = (await response.json()) as InvokeResult;
+            recordProviderCircuitSuccess(localEndpoint.source, Date.now() - startedAt);
             recordProviderCall({ source: localEndpoint.source, httpStatus: response.status, networkError: false, latencyMs });
-            return (await response.json()) as InvokeResult;
+            return result;
           }
-          const errorText = await response.text();
-          lastError = new Error(`LLM invoke failed: ${response.status} ${response.statusText} – ${errorText}`);
+          const errorText = await summarizeLlmHttpFailure(response, localEndpoint.source);
+          lastError = new Error(`LLM invoke failed: ${response.status}`);
           attempts.push({ source: localEndpoint.source, httpStatus: response.status, message: errorText });
+          recordProviderCircuitFailure(localEndpoint.source, response.status, latencyMs);
           recordProviderCall({ source: localEndpoint.source, httpStatus: response.status, networkError: false, latencyMs });
+          if (response.status !== 400 && response.status !== 404) break;
         } catch (error) {
-          lastError = error;
+          if (budget.aborted) {
+            abandonProviderCircuitProbe(localEndpoint.source);
+            throw new LlmRequestTimeout();
+          }
+          const safeError = error instanceof LlmRequestTimeout ? error : new Error("Local LLM provider request failed");
+          lastError = safeError;
           attempts.push({
             source: localEndpoint.source,
             httpStatus: null,
-            message: error instanceof Error ? error.message : String(error),
+            message: safeError.message,
           });
+          recordProviderCircuitFailure(localEndpoint.source, null, Date.now() - startedAt);
           recordProviderCall({
             source: localEndpoint.source,
             httpStatus: null,
             networkError: true,
             latencyMs: Date.now() - startedAt,
           });
+          break;
         }
       }
     }
   }
+
+  if (budget.aborted) throw new LlmRequestTimeout();
 
   // Sprint 153: Sind ALLE Versuche an Auth-/Guthaben-Problemen gescheitert,
   // ersetzt die Diagnose den kryptischen Roh-Fehler durch eine klare
@@ -898,15 +905,13 @@ export async function listLLMModels(): Promise<ModelsResponse> {
     ? `${ENV.forgeApiUrl!.replace(/\/$/, "")}/v1/models`
     : `${managed.url.replace(/\/chat\/completions$/, "")}/models`;
 
-  const response = await fetchWithBackoff(url, {
+  const response = await fetchLlmWithBudget(url, {
     headers: { authorization: `Bearer ${managed.apiKey}` },
-  });
+  }, createLlmRequestBudget(12_000));
 
   if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(
-      `List LLM models failed: ${response.status} ${response.statusText} – ${errorText}`,
-    );
+    void response.body?.cancel().catch(() => undefined);
+    throw new Error(`List LLM models failed: ${response.status}`);
   }
 
   return (await response.json()) as ModelsResponse;

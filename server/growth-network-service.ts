@@ -1,9 +1,10 @@
-import { desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, gte, lte, or, sql } from "drizzle-orm";
 import { b2bNetworkEdges,b2bNetworkNodes,influencerLearningStates,publishingJobs,revenueAttributionEvents } from "../drizzle/schema";
 import { INFLUENCER_PERSONAS } from "../lib/influencer-persona-logic";
 import { buildAlwaysOnInfluencerPlan,buildB2BNetworkHealth,evolveInfluencerFromEvidence,prioritizeB2BNetwork } from "../lib/b2b-influencer-network-logic";
 import { assignPersonasToB2B,buildB2BExpansionQueue,buildSaaSLoopEngineeringPlan } from "../lib/b2b-saas-loop-engineering-logic";
 import { getDb } from "./db";
+import { buildCreatorGrowthFeedback } from "../lib/creator-growth-feedback";
 
 const clamp=(n:number)=>Math.max(0,Math.min(100,Math.round(Number.isFinite(n)?n:0)));
 
@@ -62,41 +63,64 @@ function pillarFor(personaId:string,product:string){
   return persona.contentPillars.find(p=>lower.includes(p.toLowerCase()))??"general";
 }
 
+const CREATOR_FEEDBACK_WINDOW_MS = 30 * 86_400_000;
+const CREATOR_FEEDBACK_LIMIT = 10_000;
+
+export async function creatorGrowthFeedbackOverview(now = new Date()){
+  const db = await getDb();
+  if (!db) throw new Error("Datenbank nicht verfügbar.");
+  const since = new Date(now.getTime() - CREATOR_FEEDBACK_WINDOW_MS);
+  const [jobs, attributionRows] = await Promise.all([
+    db.select({
+      id:publishingJobs.id, persona:publishingJobs.persona, platform:publishingJobs.platform,
+      product:publishingJobs.product, mode:publishingJobs.mode, status:publishingJobs.status,
+      externalId:publishingJobs.externalId, insightsFetchedAt:publishingJobs.insightsFetchedAt,
+      publishedAt:publishingJobs.publishedAt, insights:publishingJobs.insights,
+    }).from(publishingJobs).where(or(
+      and(gte(publishingJobs.createdAt,since),lte(publishingJobs.createdAt,now)),
+      and(gte(publishingJobs.publishedAt,since),lte(publishingJobs.publishedAt,now)),
+    ))
+      .orderBy(desc(publishingJobs.createdAt),desc(publishingJobs.id)).limit(CREATOR_FEEDBACK_LIMIT + 1),
+    db.select({count:sql<number>`count(*)`}).from(revenueAttributionEvents).where(
+      and(gte(revenueAttributionEvents.occurredAt,since), lte(revenueAttributionEvents.occurredAt,now)),
+    ),
+  ]);
+  return buildCreatorGrowthFeedback(jobs.slice(0, CREATOR_FEEDBACK_LIMIT), now, since,
+    Number(attributionRows[0]?.count ?? 0), jobs.length > CREATOR_FEEDBACK_LIMIT);
+}
+
+function creatorEvolutions(feedback: Awaited<ReturnType<typeof creatorGrowthFeedbackOverview>>) {
+  return evolveInfluencerFromEvidence(feedback.live.channels.filter(channel => channel.ready).map(channel => {
+    const pillarCounts = new Map<string, number>();
+    for (const product of channel.products) {
+      const pillar = pillarFor(channel.personaId, product);
+      pillarCounts.set(pillar, (pillarCounts.get(pillar) ?? 0) + 1);
+    }
+    const pillar = [...pillarCounts.entries()].sort((a,b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? "general";
+    return {
+      personaId: channel.personaId, platform: channel.platform, pillar, impressions: channel.impressions ?? 0,
+      clicks: channel.measuredLinkClicks ?? 0, leads: 0, conversions: 0, revenueCents: 0,
+      // The measured-post cohort is not a reliability sample, so use the neutral reliability input.
+      published: 0, failed: 0,
+    };
+  }));
+}
+
 export async function refreshInfluencerLearning(){
   const db=await getDb();if(!db)throw new Error("Datenbank nicht verfügbar.");
-  const since=new Date(Date.now()-30*86_400_000);
-  const [events,jobs]=await Promise.all([
-    db.select().from(revenueAttributionEvents).where(gte(revenueAttributionEvents.occurredAt,since)).limit(10000),
-    db.select().from(publishingJobs).where(gte(publishingJobs.createdAt,since)).limit(10000),
-  ]);
-  const keys=[...new Set([...events.map(e=>`${e.personaId}:${e.platform}`),...jobs.map(j=>`${j.persona}:${j.platform}`)])];
-  const signals=keys.map(key=>{
-    const [personaId,platform]=key.split(":",2);
-    const ownEvents=events.filter(e=>e.personaId===personaId&&e.platform===platform);
-    const ownJobs=jobs.filter(j=>j.persona===personaId&&j.platform===platform);
-    const pillarCounts=new Map<string,number>();
-    ownJobs.forEach(j=>{const p=pillarFor(personaId,j.product);pillarCounts.set(p,(pillarCounts.get(p)??0)+1);});
-    const pillar=[...pillarCounts.entries()].sort((a,b)=>b[1]-a[1])[0]?.[0]??"general";
-    return {personaId,platform,pillar,
-      impressions:ownEvents.filter(e=>e.eventType==="impression").length+ownJobs.reduce((s,j)=>s+Number(j.insights?.impressions??0),0),
-      clicks:ownEvents.filter(e=>e.eventType==="click").length,
-      leads:ownEvents.filter(e=>e.eventType==="lead").length,
-      conversions:ownEvents.filter(e=>e.eventType==="purchase").length,
-      revenueCents:ownEvents.reduce((s,e)=>s+(e.eventType==="purchase"?(e.valueCents??0):e.eventType==="refund"?-(e.valueCents??0):0),0),
-      published:ownJobs.filter(j=>j.status==="veroeffentlicht"&&j.mode==="live").length,
-      failed:ownJobs.filter(j=>j.status==="fehlgeschlagen"||j.status==="abgebrochen").length,
-    };
-  });
-  const evolutions=evolveInfluencerFromEvidence(signals);
+  const now = new Date();
+  const feedback = await creatorGrowthFeedbackOverview(now);
+  const evolutions = creatorEvolutions(feedback);
   for(const e of evolutions){
-    const values={personaId:e.personaId,observations:e.observations,score:Math.round(e.score),platformWeights:e.platformWeights,pillarWeights:e.pillarWeights,nextExperiments:e.nextExperiments,learnedAt:new Date(),updatedAt:new Date()};
+    const values={personaId:e.personaId,observations:Math.min(2_147_483_647,e.observations),score:Math.round(e.score),platformWeights:e.platformWeights,pillarWeights:e.pillarWeights,nextExperiments:e.nextExperiments,learnedAt:now,updatedAt:now};
     await db.insert(influencerLearningStates).values(values).onConflictDoUpdate({target:influencerLearningStates.personaId,set:{...values,version:sql`${influencerLearningStates.version} + 1`}});
   }
-  return {evolutions,plan:buildAlwaysOnInfluencerPlan(evolutions),windowDays:30};
+  return {evolutions,plan:buildAlwaysOnInfluencerPlan(evolutions),windowDays:30,feedback};
 }
 
 export async function influencerLearningOverview(){
-  const db=await getDb();if(!db)throw new Error("Datenbank nicht verfügbar.");
-  const states=await db.select().from(influencerLearningStates).orderBy(desc(influencerLearningStates.score));
-  return {states,plan:buildAlwaysOnInfluencerPlan(states.map(s=>({personaId:s.personaId,observations:s.observations,score:s.score,platformWeights:s.platformWeights,pillarWeights:s.pillarWeights,nextExperiments:s.nextExperiments.flatMap(x=>x&&typeof x==="object"&&("dimension" in x)&&("value" in x)&&("reason" in x)?[{dimension:String(x.dimension) as "platform"|"pillar",value:String(x.value),reason:String(x.reason)}]:[]),guardrails:[]})))};
+  const feedback = await creatorGrowthFeedbackOverview();
+  // Historical learning states have no evidence kind. Do not relabel them as verified live data.
+  const states = creatorEvolutions(feedback);
+  return {states,plan:buildAlwaysOnInfluencerPlan(states),feedback};
 }
