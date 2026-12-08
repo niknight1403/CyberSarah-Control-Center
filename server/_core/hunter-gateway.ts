@@ -1,10 +1,10 @@
 import type { InvokeResult, ModelsResponse } from "./llm";
 
 type Config = { base: string; key: string };
-export function hunterSelected(env = process.env): boolean {
+export function hunterSelected(env: Record<string, string | undefined> = process.env): boolean {
   return Boolean(env.FREE_ROUTE_HUNTER_BASE_URL || env.FREE_ROUTE_HUNTER_API_KEY);
 }
-export function hunterConfig(env = process.env): Config {
+export function hunterConfig(env: Record<string, string | undefined> = process.env): Config {
   const raw = env.FREE_ROUTE_HUNTER_BASE_URL || "";
   const key = env.FREE_ROUTE_HUNTER_API_KEY || "";
   try {
