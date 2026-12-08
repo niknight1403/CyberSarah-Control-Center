@@ -8,7 +8,7 @@ export const MOBILE_HEADER_ROUTES: Readonly<Record<string, MobileHeader>> = {
   "/superagent": { title: "Superagent", subtitle: "Autonome Orchestrierung" },
   "/business": { title: "Business", subtitle: "Revenue, Trading & Operations" },
   "/micro-trading": { title: "Micro Trading", subtitle: "Markt & Handelsübersicht" },
-  "/revenue-os": { title: "Revenue OS", subtitle: "Wachstum & Monetarisierung" },
+  "/revenue-os": { title: "Umsatz", subtitle: "Wachstum & Monetarisierung" },
   "/media-studio": { title: "Media Studio", subtitle: "Content & Kampagnen" },
   "/ai-influenza-team": { title: "AI Influenza Team", subtitle: "Creator, Personas & Kampagnen" },
   "/cyber-dashboard": { title: "Cyber Dashboard", subtitle: "Systemstatus & Sicherheit" },

@@ -31,7 +31,7 @@ export const DRAWER_ITEMS: readonly DrawerItem[] = [
   { route: "/dashboard", title: "Übersicht", icon: "house.fill", group: "overview", keywords: ["status", "gesundheit", "betrieb", "startseite"] },
   { route: "/media-studio", title: "Media Studio", icon: "video.fill", group: "growth", keywords: ["videos", "reels", "content", "film", "kampagnen"] },
   { route: "/ai-influenza-team", title: "AI Influenza Team", icon: "sparkles", group: "growth", keywords: ["influencer", "social", "creator", "content", "marketing"] },
-  { route: "/revenue-os", title: "Revenue OS", icon: "chart.bar.fill", group: "revenue", keywords: ["umsatz", "stripe", "monetarisierung", "abonnements"] },
+  { route: "/revenue-os", title: "Umsatz (Revenue OS)", icon: "chart.bar.fill", group: "revenue", keywords: ["umsatz", "stripe", "monetarisierung", "abonnements"] },
   { route: "/business", title: "Business & Kunden", icon: "chart.bar.fill", group: "revenue", keywords: ["crm", "analyse", "kunden", "leads", "statistik"] },
   { route: "/micro-trading", title: "Micro Trading", icon: "chart.bar.fill", group: "system", keywords: ["handel", "markt", "trading"] },
   { route: "/chat", title: "KI-Chat", icon: "message.fill", group: "agent", keywords: ["ki", "assistent", "prompt", "fragen"] },
