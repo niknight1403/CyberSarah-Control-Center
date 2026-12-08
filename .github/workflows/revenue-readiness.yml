@@ -13,15 +13,18 @@ on:
       - 'app/(tabs)/business.tsx'
       - 'app/(tabs)/loop-engineering.tsx'
       - '.github/workflows/revenue-sync.yml'
-      - 'scripts/revenue-readiness.mjs'
+      - 'scripts/revenue-readiness*.mjs'
+      - 'modules/revenue-os/artifacts/api-server/src/integration-server.ts'
+      - 'modules/revenue-os/artifacts/api-server/src/lib/readiness-contract.json'
       - '.github/workflows/revenue-readiness.yml'
   push:
     branches: [main, integration/revenue-os-live-data]
     paths:
       - 'server/revenue-command-*'
-      - 'scripts/revenue-readiness.mjs'
+      - 'scripts/revenue-readiness*.mjs'
+      - 'modules/revenue-os/artifacts/api-server/src/integration-server.ts'
+      - 'modules/revenue-os/artifacts/api-server/src/lib/readiness-contract.json'
       - 'modules/revenue-os/artifacts/api-server/src/app.ts'
-      - 'scripts/revenue-readiness.mjs'
       - '.github/workflows/revenue-readiness.yml'
 
 permissions:
@@ -31,14 +34,20 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 7
+    env:
+      REVENUE_READINESS_TRANSPORT: ${{ vars.REVENUE_READINESS_TRANSPORT || 'ssh' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
+      - name: Test protected HTTPS contract without production access
+        run: node --test scripts/revenue-readiness-bridge.test.mjs
       - name: Install readiness-only Postgres client
+        if: env.REVENUE_READINESS_TRANSPORT == 'ssh'
         run: npm install --prefix /tmp/revenue-readiness --ignore-scripts --no-audit --no-fund pg@8.23.0
       - name: Open temporary SSH tunnel to local Revenue Postgres
+        if: env.REVENUE_READINESS_TRANSPORT == 'ssh'
         env:
           SSH_HOST: ${{ secrets.PRODUCTION_SSH_HOST2 || secrets.PRODUCTION_SSH_HOST }}
           SSH_USER: ${{ secrets.PRODUCTION_SSH_USER2 || secrets.PRODUCTION_SSH_USER }}
@@ -59,6 +68,8 @@ jobs:
           REVENUE_OS_DATABASE_URL: ${{ secrets.REVENUE_OS_DATABASE_URL }}
           REVENUE_OS_API_BASE_URL: ${{ secrets.REVENUE_OS_API_BASE_URL }}
           REVENUE_OS_API_KEY: ${{ secrets.REVENUE_OS_API_KEY }}
+          REVENUE_OS_READINESS_ORIGIN: ${{ vars.REVENUE_OS_READINESS_ORIGIN }}
+          REVENUE_OS_READINESS_KEY: ${{ secrets.REVENUE_OS_READINESS_KEY }}
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
