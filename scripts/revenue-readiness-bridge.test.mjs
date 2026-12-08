@@ -28,7 +28,7 @@ for (const [base, prefix] of [
     const f = fixture();
     assert.equal(await probeEngine(base, key, f.fetch), true);
     assert.deepEqual(f.calls, [
-      { path: prefix + '/api/healthz', redirect: 'error', method: undefined, headers: undefined },
+      { path: prefix + '/api/healthz', redirect: 'error', method: undefined, headers: { 'X-Revenue-Internal-Key': key } },
       { path: prefix + '/api/hara/overview', redirect: 'error', method: undefined, headers: { 'X-Revenue-Internal-Key': key } },
       { path: prefix + '/api/hara/scan', redirect: 'error', method: 'POST', headers: undefined },
     ]);

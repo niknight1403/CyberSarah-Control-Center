@@ -15,7 +15,7 @@ export async function probeEngine(raw, key, fetchImpl = globalThis.fetch) {
       url.pathname = `${prefix}/api/${route}`;
       return fetchImpl(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(7000) });
     };
-    const health = await request('healthz');
+    const health = await request('healthz', { headers: { 'X-Revenue-Internal-Key': key } });
     if (!health.ok || (await health.json()).status !== 'ready') return false;
     const overview = await request('hara/overview', { headers: { 'X-Revenue-Internal-Key': key } });
     if (!overview.ok) return false;

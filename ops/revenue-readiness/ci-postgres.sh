@@ -49,6 +49,9 @@ await_pg
 for f in "${sql[@]}"; do
   docker exec -i "$container" psql -X -v ON_ERROR_STOP=1 -U postgres -d revenue_contract < "$f" >/dev/null
 done
+# Synthetic row on disposable schema only; proof that the HTTP route reads the database.
+docker exec "$container" psql -X -v ON_ERROR_STOP=1 -U postgres -d revenue_contract \
+  -c "INSERT INTO public.hara_proposals (titel, kanal, business_case, roi_erwartung) VALUES ('Isolierter Vertragstest','ci','ci','ci')" >/dev/null
 # Run twice to prove the setup can be reapplied without expanding access.
 for i in 1 2; do
   if ! docker exec -i -e REVENUE_RO_PASSWORD "$container" psql -X -v ON_ERROR_STOP=1 -U postgres -d revenue_contract \
