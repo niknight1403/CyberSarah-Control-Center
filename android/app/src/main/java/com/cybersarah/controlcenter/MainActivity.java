@@ -25,6 +25,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(StudioMediaSharePlugin.class);
         super.onCreate(savedInstanceState);
 
         this.getBridge().getWebView().setWebViewClient(new BridgeWebViewClient(this.getBridge()) {

@@ -1,0 +1,62 @@
+name: Studio media verification
+
+on:
+  pull_request:
+    branches: [main, feat/creator-revenue-workflows]
+    paths:
+      - '.github/workflows/studio-media-verification.yml'
+      - 'app/(tabs)/media-studio.tsx'
+      - 'components/studio/**'
+      - 'assets/persona-media/**'
+      - 'server/studio-publishing.ts'
+      - 'server/publishing-router.ts'
+      - 'server/publishing-service.ts'
+      - 'android/app/src/main/java/com/cybersarah/controlcenter/StudioMediaSharePlugin.java'
+      - 'tests/studio-*.test.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-media-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  media:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI: '1'
+      EXPO_OFFLINE: '1'
+      EXPO_NO_DOTENV: '1'
+      PUBLISHING_AUTOPILOT: 'off'
+      STUDIO_PUBLISHING_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - name: Studio, registry and publishing safety tests
+        run: npx --no-install vitest run tests/studio-finished-media.test.ts tests/studio-post-pack.test.ts tests/studio-publishing.test.ts tests/creator-capability-registry.test.ts tests/publishing-queue-logic.test.ts
+      - name: Build web and the Android wrapper
+        run: |
+          npx --no-install expo export --platform web --max-workers 2 --output-dir web-dist
+          npx --no-install cap sync android
+          cd android
+          ./gradlew :app:assembleDebug --no-daemon
+      - name: Check that the Android package contains every Studio file
+        run: |
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          for persona in mira jules nika; do
+            for ext in jpg mp4; do
+              unzip -Z1 "$apk" | grep -Ex "assets/public/assets/assets/persona-media/${persona}\\.[a-f0-9]{32}\\.${ext}"
+            done
+          done

@@ -10,19 +10,68 @@ import { getDb } from "./db";
 import { publishingJobs } from "../drizzle/schema";
 import { groupPublishingFailures, summarizeUncertainBlockers } from "../lib/publishing-failure-reasons-logic";
 import {publishingOpsOverviewDb} from "./publishing-ops";
-import {getPublishingModeOverview} from "./publishing-service";
 import {isAutopilotEnabled} from "../lib/publishing-queue-logic";
 import { listUncertainPublishingForAdmin, listPublishingReviewHistory, reconcileUncertainPublishingJob } from "./publishing-review";
 import {
   cancelPublishingJob,
+  getPublishingModeOverview,
+  publicAssetBaseUrl,
+  readPlatformCredentialsFromEnv,
   setPublishingJobAssets,
   setPublishingJobAsset,
   enqueueCampaignForUser,
   listPublishingJobsForUser,
 } from "./publishing-service";
 import { retryFailedJobsControlled } from "./publishing-retry-service";
+import { requireHumanCreatorReviewer } from "./creator-commercial-drafts-router";
+import {
+  studioPublicationEnabled, studioPublishingPlan, studioPublishingAsset, studioPublishKey, studioScheduleInput, studioSelection,
+} from "./studio-publishing";
 
 export const publishingRouter = router({
+  studioPlan: adminProcedure.input(studioSelection).query(({ ctx, input }) => {
+    requireHumanCreatorReviewer(ctx.user);
+    const enabled = studioPublicationEnabled();
+    return { enabled, channels: studioPublishingPlan(input, readPlatformCredentialsFromEnv(), publicAssetBaseUrl(), enabled) };
+  }),
+
+  studioSchedule: adminProcedure.input(studioScheduleInput).mutation(async ({ ctx, input }) => {
+    requireHumanCreatorReviewer(ctx.user);
+    const now = Date.now();
+    const scheduledFor = new Date(input.scheduledAt);
+    if (scheduledFor.getTime() < now + 60_000 || scheduledFor.getTime() > now + 7 * 86_400_000) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "Der Start muss zwischen einer Minute und sieben Tagen in der Zukunft liegen." });
+    }
+    const base = publicAssetBaseUrl();
+    const plan = studioPublishingPlan(input, readPlatformCredentialsFromEnv(), base, studioPublicationEnabled());
+    const selected = plan.filter(item => input.channels.includes(item.platform));
+    if (selected.some(item => !item.ready)) {
+      throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Mindestens ein gewählter Kanal ist für diesen Beitrag blockiert." });
+    }
+    const db = await getDb();
+    if (!db) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Publishing-Warteschlange nicht verfügbar." });
+    const assetUrl = studioPublishingAsset(base, input);
+    let inserted: { id: number }[];
+    try {
+      inserted = await db.insert(publishingJobs).values(selected.map(item => ({
+        userOpenId: ctx.user.openId,
+        product: "CyberSarah Creator Studio",
+        goal: "reach",
+        contentOverride: item.caption,
+        persona: input.persona,
+        platform: item.platform,
+        campaignDay: 1,
+        scheduledFor,
+        dedupeKey: `${studioPublishKey(input, scheduledFor)}|${item.platform}`,
+        assetUrl: item.format === "text" ? null : assetUrl,
+      }))).onConflictDoNothing({ target: [publishingJobs.userOpenId, publishingJobs.dedupeKey] })
+        .returning({ id: publishingJobs.id });
+    } catch {
+      throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Publishing-Auftrag konnte nicht bestätigt werden." });
+    }
+    return { inserted: inserted.length, existing: selected.length - inserted.length, scheduledAt: scheduledFor.toISOString() };
+  }),
+
   /** Read-only monitoring; no secrets and no cross-account totals. */
   opsOverview: adminProcedure.query(async ({ctx})=>{
     const db=await getDb();
