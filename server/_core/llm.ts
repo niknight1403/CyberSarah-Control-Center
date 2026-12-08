@@ -1,4 +1,5 @@
 import { ENV } from "./env";
+import { hunterSelected, hunterConfig, hunterChat, hunterModels, syncHunter } from "./hunter-gateway";
 
 import {
   isFreeManagedSource,
@@ -591,19 +592,6 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
   if (invokeLlmOverride) {
     return invokeLlmOverride(params);
   }
-  let candidates: ManagedLlmEndpoint[];
-  try {
-    candidates = resolveManagedCandidates();
-  } catch (error) {
-    // Dark-Cyber Zero-Config: ohne Cloud-Keys auf lokale LLMs ausweichen.
-    const localEndpoint = await resolveLocalManagedEndpoint();
-    if (localEndpoint) {
-      candidates = [localEndpoint];
-    } else {
-      throw error;
-    }
-  }
-
   const {
     messages,
     tools,
@@ -619,42 +607,6 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
     maxTokens,
     max_tokens,
   } = params;
-
-  // Nur aktive Keys in Ketten-Prioritaet versuchen; sind alle abgekuehlt
-  // oder erschöpft, wird die Kette trotzdem durchprobiert (Best-Effort),
-  // damit der Service nicht stumm bleibt, bis Cooldowns ablaufen.
-  const activeSources = new Set(
-    [...managedPool.values()].filter((entry) => entry.status === "active").map((entry) => entry.id),
-  );
-  let ordered = candidates.filter((endpoint) => activeSources.has(endpoint.source));
-  if (ordered.length === 0) {
-    ordered = [...candidates];
-  }
-
-  // Sprint 165 — Live-Fix-Quarantaene: Der Self-Healing-Live-Fix setzt
-  // limitierte Provider (429/Quota) fuer 60s in Quarantaene; die Kette
-  // rotiert sofort auf den naechsten Endpoint. Sind ALLE in Quarantaene,
-  // wird trotzdem Best-Effort weitergearbeitet (Service bleibt nie stumm).
-  const notQuarantined = ordered.filter((endpoint) => !isProviderQuarantined(endpoint.source));
-  if (notQuarantined.length > 0) ordered = notQuarantined;
-  const circuitEligible = ordered.filter((endpoint) => providerCircuitAllows(endpoint.source));
-  // Sprint 3/10 — Sind alle Cloud-Circuits offen, den Request nicht sofort
-  // abbrechen: der nachgelagerte lokale/Remote-Ollama-Fallback darf noch
-  // übernehmen. Damit bleibt die Gratis-Kette auch bei kollektivem Cloud-
-  // Cooldown funktionsfähig.
-  ordered = circuitEligible;
-
-  // Sprint 196 — Autonomer Rotations-Agent: Die agentenseitig gewaehlte
-  // gesunde Gratis-Route (bzw. die vom Administrator erzwungene) fuehrt die
-  // Kette an. Nur die Reihenfolge aendert sich — der per-Aufruf-Failover
-  // bleibt als zweite Verteidigungslinie vollstaendig erhalten.
-  const rotationPrimary = getRouteRotationPrimary();
-  if (rotationPrimary) {
-    const primaryIndex = ordered.findIndex((endpoint) => endpoint.source === rotationPrimary);
-    if (primaryIndex > 0) {
-      ordered = [ordered[primaryIndex], ...ordered.slice(0, primaryIndex), ...ordered.slice(primaryIndex + 1)];
-    }
-  }
 
   const payload: Record<string, unknown> = {
     messages: messages.map(normalizeMessage),
@@ -690,6 +642,62 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
 
   if (normalizedResponseFormat) {
     payload.response_format = normalizedResponseFormat;
+  }
+
+  // Explicit central mode fails closed: no direct provider or local fallback.
+  if (hunterSelected()) {
+    const config = hunterConfig();
+    await syncHunter(config);
+    return hunterChat(config, payload);
+  }
+
+  let candidates: ManagedLlmEndpoint[];
+  try {
+    candidates = resolveManagedCandidates();
+  } catch (error) {
+    // Dark-Cyber Zero-Config: ohne Cloud-Keys auf lokale LLMs ausweichen.
+    const localEndpoint = await resolveLocalManagedEndpoint();
+    if (localEndpoint) {
+      candidates = [localEndpoint];
+    } else {
+      throw error;
+    }
+  }
+
+  // Nur aktive Keys in Ketten-Prioritaet versuchen; sind alle abgekuehlt
+  // oder erschöpft, wird die Kette trotzdem durchprobiert (Best-Effort),
+  // damit der Service nicht stumm bleibt, bis Cooldowns ablaufen.
+  const activeSources = new Set(
+    [...managedPool.values()].filter((entry) => entry.status === "active").map((entry) => entry.id),
+  );
+  let ordered = candidates.filter((endpoint) => activeSources.has(endpoint.source));
+  if (ordered.length === 0) {
+    ordered = [...candidates];
+  }
+
+  // Sprint 165 — Live-Fix-Quarantaene: Der Self-Healing-Live-Fix setzt
+  // limitierte Provider (429/Quota) fuer 60s in Quarantaene; die Kette
+  // rotiert sofort auf den naechsten Endpoint. Sind ALLE in Quarantaene,
+  // wird trotzdem Best-Effort weitergearbeitet (Service bleibt nie stumm).
+  const notQuarantined = ordered.filter((endpoint) => !isProviderQuarantined(endpoint.source));
+  if (notQuarantined.length > 0) ordered = notQuarantined;
+  const circuitEligible = ordered.filter((endpoint) => providerCircuitAllows(endpoint.source));
+  // Sprint 3/10 — Sind alle Cloud-Circuits offen, den Request nicht sofort
+  // abbrechen: der nachgelagerte lokale/Remote-Ollama-Fallback darf noch
+  // übernehmen. Damit bleibt die Gratis-Kette auch bei kollektivem Cloud-
+  // Cooldown funktionsfähig.
+  ordered = circuitEligible;
+
+  // Sprint 196 — Autonomer Rotations-Agent: Die agentenseitig gewaehlte
+  // gesunde Gratis-Route (bzw. die vom Administrator erzwungene) fuehrt die
+  // Kette an. Nur die Reihenfolge aendert sich — der per-Aufruf-Failover
+  // bleibt als zweite Verteidigungslinie vollstaendig erhalten.
+  const rotationPrimary = getRouteRotationPrimary();
+  if (rotationPrimary) {
+    const primaryIndex = ordered.findIndex((endpoint) => endpoint.source === rotationPrimary);
+    if (primaryIndex > 0) {
+      ordered = [ordered[primaryIndex], ...ordered.slice(0, primaryIndex), ...ordered.slice(primaryIndex + 1)];
+    }
   }
 
   let lastError: unknown;
@@ -850,6 +858,7 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
  * Bearer-Header der Erreichbarkeits-Probe (GET /models).
  */
 export function listManagedFreeRoutes(): { source: ManagedLlmEndpoint["source"]; url: string; apiKey: string; headers?: Record<string, string> }[] {
+  if (hunterSelected()) return [];
   let chain: ManagedLlmEndpoint[] = [];
   try {
     chain = resolveManagedLlmEndpoints(managedLlmEnv()).filter((endpoint) => isFreeManagedSource(endpoint.source));
@@ -883,6 +892,7 @@ export type ModelsResponse = {
 };
 
 export async function listLLMModels(): Promise<ModelsResponse> {
+  if (hunterSelected()) return hunterModels(hunterConfig());
   const managed = resolveManagedEndpoint();
   const url = managed.source === "forge"
     ? `${ENV.forgeApiUrl!.replace(/\/$/, "")}/v1/models`
