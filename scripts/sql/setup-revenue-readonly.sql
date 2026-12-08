@@ -38,12 +38,12 @@ DO $$
 BEGIN
   IF has_schema_privilege('revenue_os_ro', 'public', 'CREATE') OR EXISTS (
     SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-    WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f')
+    WHERE n.nspname <> 'information_schema' AND n.nspname !~ '^pg_' AND c.relkind IN ('r','p','v','m','f')
       AND (
         has_table_privilege('revenue_os_ro', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')
         OR has_any_column_privilege('revenue_os_ro', c.oid, 'INSERT,UPDATE,REFERENCES')
-        OR (c.relname NOT IN ('hara_proposals','hara_performance','subscription_plans',
-          'customer_subscriptions','subscription_invoices','cross_sell_rules','cross_sell_recommendations','expansion_chancen')
+        OR ((n.nspname <> 'public' OR c.relname NOT IN ('hara_proposals','hara_performance','subscription_plans',
+          'customer_subscriptions','subscription_invoices','cross_sell_rules','cross_sell_recommendations','expansion_chancen'))
           AND has_any_column_privilege('revenue_os_ro', c.oid, 'SELECT'))
       )
   ) THEN RAISE EXCEPTION 'Inherited or owner access violates read-only contract'; END IF;
