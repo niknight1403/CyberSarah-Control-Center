@@ -74,6 +74,10 @@ export const DEFAULT_CREATOR_CAPABILITY_MANIFEST: CreatorCapabilityManifest = cr
       { id: "carousel", title: "Carousel", body: "Eine Behauptung pro Slide; wenn der Beleg fehlt, formuliere sie als Frage oder Test." },
       { id: "text-thread", title: "Text & Thread", body: "Eröffne mit einer eigenständigen These; liefere den Kontext, bevor du nach Resonanz fragst." },
     ] },
+    { id: "studio-posting", title: "Creator Publishing-Check", entries: [
+      { id: "review", title: "Datei, Caption und Kennzeichnung", body: "Prüfe Datei und plattformspezifische Caption. Markiere virtuelle KI-Personas und kommerzielle Inhalte. Export ist keine Veröffentlichung." },
+      { id: "silent-clip", title: "Stummer Kurzclip", body: "Der Clip muss ohne Ton verständlich sein. Prüfe Lesbarkeit und Zuschnitt in der Plattform-Vorschau." },
+    ] },
     { id: "audience-and-offers", title: "Zielgruppen & Angebotslogik", entries: [
       { id: "solo-creators", title: "Solo-Creator", body: "Adressiere kurze Produktionszeiten und wiederverwendbare Vorlagen; teste zuerst ein klar abgegrenztes Format." },
       { id: "b2b-teams", title: "Kleine B2B-Teams", body: "Beschreibe Aufwand, Review-Rollen und belegbare Ergebnisse; nutze keine unfreigegebenen Kundennamen." },
@@ -83,6 +87,7 @@ export const DEFAULT_CREATOR_CAPABILITY_MANIFEST: CreatorCapabilityManifest = cr
   ],
   packs: [
     { id: "ai-influencer-launch", title: "KI-Influencer Launch", enabled: true, catalogIds: ["hooks-and-templates", "platform-formats", "audience-and-offers"], toolIds: ["signal-scorer", "asset-builder", "attribution-link", "brand-pitch"], pluginIds: ["brief-safety", "synthetic-disclosure", "signal-provenance"] },
+    { id: "creator-posting", title: "Creator Posting-Pack", enabled: true, catalogIds: ["studio-posting"], toolIds: ["asset-builder", "attribution-link"], pluginIds: ["brief-safety", "synthetic-disclosure"] },
     { id: "b2b-outreach", title: "B2B Outreach", enabled: true, catalogIds: ["audience-and-offers"], toolIds: ["brand-pitch", "attribution-link"], pluginIds: ["brief-safety", "synthetic-disclosure"] },
     { id: "high-retention-shortform", title: "Shortform und Retention", enabled: true, catalogIds: ["hooks-and-templates", "platform-formats"], toolIds: ["signal-scorer", "asset-builder"], pluginIds: ["brief-safety", "synthetic-disclosure", "signal-floor", "signal-provenance"] },
   ],

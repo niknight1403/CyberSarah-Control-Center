@@ -1,10 +1,13 @@
+import { useIsFocused } from "expo-router";
 import { useMemo, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { AiCore } from "@/components/glass/ai-core";
 import { GlassBackdrop } from "@/components/glass/glass-backdrop";
 import { GlassCard, StatusChip } from "@/components/glass/glass-primitives";
 import { NavDrawerButton, useNavDrawer } from "@/components/responsive/nav-drawer";
+import { FinishedMediaGallery } from "@/components/studio/finished-media-gallery";
+import { RenderedVideoPreview } from "@/components/studio/rendered-video-preview";
 import { ScreenContainer } from "@/components/screen-container";
 import { trpc } from "@/lib/trpc";
 import { glassPalette, glassSurface } from "@/lib/design/future-glass";
@@ -18,6 +21,7 @@ import { TTS_VOICES, type TtsVoice } from "@/lib/tts-logic";
  */
 export default function MediaStudioScreen() {
   const drawer = useNavDrawer();
+  const active = useIsFocused();
   const styles = useMemo(() => createStyles(), []);
   const [text, setText] = useState("");
   const [voice, setVoice] = useState<TtsVoice>("de-DE-KatjaNeural");
@@ -36,7 +40,7 @@ export default function MediaStudioScreen() {
   const packs = packsQuery.data?.packs ?? [];
   const activePacks = packsQuery.data?.active ?? { outfit: null, sets: null };
   const generateMutation = trpc.mediaPipeline.generate.useMutation({
-    onSuccess: () => undefined,
+    retry: false,
   });
 
   const limits = statusQuery.data?.video.limits ?? null;
@@ -66,6 +70,7 @@ export default function MediaStudioScreen() {
           />
         </View>
         <ScrollView contentContainerStyle={styles.content}>
+          <FinishedMediaGallery active={active} />
           <GlassCard accent="purple" glow={2} style={styles.hero}>
             <View style={styles.heroHeader}>
               <AiCore state={busy ? "thinking" : "idle"} size={38} />
@@ -135,6 +140,13 @@ export default function MediaStudioScreen() {
               {busy ? <ActivityIndicator color={glassSurface.textPrimary} /> : <Text style={styles.generateButtonText}>Video rendern</Text>}
             </Pressable>
 
+            {generateMutation.isError && (
+              <View style={styles.errorBox} accessibilityRole="alert">
+                <Text style={styles.errorTitle}>Render-Ergebnis nicht empfangen</Text>
+                <Text style={styles.errorBody}>Prüfe deine Verbindung und Anmeldung. Der Auftrag wurde nicht automatisch erneut gesendet.</Text>
+              </View>
+            )}
+
             {result && !result.ok && (
               <View style={styles.errorBox}>
                 <Text style={styles.errorTitle}>Ehrlich fehlgeschlagen</Text>
@@ -153,12 +165,7 @@ export default function MediaStudioScreen() {
                   <Text style={styles.warningTitle}>Veröffentlichung blockiert</Text>
                   <Text style={styles.warningBody}>Dieses MP4 ist eine lokale Vorschau ({result.deliveryStatus}). Es besitzt keine bestätigte öffentliche HTTPS-Asset-URL und darf nicht als veröffentlichungsfertig markiert werden.</Text>
                 </View>
-                {Platform.OS === "web" && (
-                  <video src={result.dataUrl} controls style={{ width: "100%", borderRadius: 12, marginTop: 12, maxHeight: 420 }} />
-                )}
-                {Platform.OS !== "web" && (
-                  <Text style={styles.errorHint}>Native-Apps zeigen das Video hier als Download — Web-Export spielt es direkt ab.</Text>
-                )}
+                {active && <RenderedVideoPreview key={generateMutation.submittedAt} dataUrl={result.dataUrl} />}
               </View>
             )}
           </GlassCard>
