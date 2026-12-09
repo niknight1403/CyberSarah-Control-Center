@@ -1,16 +1,16 @@
 {
-  "stand": "2026-12-09T01:23:43",
+  "stand": "2026-12-09T13:14:16",
   "aktiv": "gemini",
   "aktiv_name": "Google Gemini Free Tier (Hauptkey)",
   "endpunkt": "https://generativelanguage.googleapis.com/v1beta/openai/",
-  "modell": "gemini-flash-latest",
+  "modell": "gemma-4-31b-it",
   "anbieter": [
     {
       "id": "gemini",
       "status": "VERFUEGBAR",
       "http_status": null,
-      "modell": "gemini-flash-latest",
-      "detail": "gemini-flash-latest",
+      "modell": "gemma-4-31b-it",
+      "detail": "gemma-4-31b-it",
       "hinweis": null
     },
     {
