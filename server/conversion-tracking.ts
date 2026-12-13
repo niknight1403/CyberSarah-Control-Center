@@ -29,9 +29,9 @@ export async function recordConversionEvent(input: {
   payload?: Record<string, unknown>;
   occurredAt?: Date;
 }): Promise<{ written: boolean; reason?: string }> {
-  const db = await getDb();
-  if (!db) return { written: false, reason: "Datenbank nicht verfügbar." };
   try {
+    const db = await getDb();
+    if (!db) return { written: false, reason: "Datenbank nicht verfügbar." };
     const inserted = await db
       .insert(conversionEvents)
       .values({

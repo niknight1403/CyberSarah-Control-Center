@@ -19,6 +19,8 @@ html,body{margin:0;min-height:100%;background:#03111D}
 
 function inject(filePath) {
   const html = readFileSync(filePath, "utf8");
+  // Standalone pages have no React mount to dismiss the overlay.
+  if (!/<div\b[^>]*\sid=["']root["']/i.test(html)) return false;
   if (html.includes("id=\"cs-startup-shell\"")) return false;
   if (!/<body[^>]*>/i.test(html)) return false;
   writeFileSync(filePath, html.replace(/(<body[^>]*>)/i, `$1${shell}`));

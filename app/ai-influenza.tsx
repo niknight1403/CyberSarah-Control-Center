@@ -17,7 +17,7 @@
  */
 import { useLocalSearchParams } from "expo-router";
 import { useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Platform, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { GlassBackdrop } from "@/components/glass/glass-backdrop";
 import { GlassCard, GlowButton, StatusChip } from "@/components/glass/glass-primitives";
@@ -71,10 +71,14 @@ export default function AiInfluenzaVerkaufsseite() {
     setCheckoutError("");
     try {
       const result = await guestCheckout.mutateAsync({ packageId });
-      await Linking.openURL(result.url);
-    } catch (error) {
+      if (Platform.OS === "web") {
+        window.location.assign(result.url);
+      } else {
+        await Linking.openURL(result.url);
+      }
+    } catch {
       setCheckoutError(
-        error instanceof Error ? error.message : "Der Checkout konnte nicht geöffnet werden. Bitte später erneut.",
+        "Stripe konnte nicht geöffnet werden. Versuche es erneut oder frage ein Gespräch an.",
       );
     }
   };
@@ -93,11 +97,11 @@ export default function AiInfluenzaVerkaufsseite() {
   const [email, setEmail] = useState("");
   const [company, setCompany] = useState("");
   const [goal, setGoal] = useState("");
-  const { interest } = useLocalSearchParams<{ interest?: string }>();
+  const { interest, checkout } = useLocalSearchParams<{ interest?: string; checkout?: string }>();
   const [packageChoice, setPackageChoice] = useState<AiInfluenzaIntroPackageChoice>(
     interest === "growth" || interest === "elite" ? interest : "unsure",
   );
-  function chooseInquiry(packageId: "growth" | "elite") {
+  function chooseInquiry(packageId: "starter" | "growth" | "elite") {
     setPackageChoice(packageId);
     scroll.current?.scrollTo({ y: introOffset.current, animated: true });
   }
@@ -184,12 +188,20 @@ export default function AiInfluenzaVerkaufsseite() {
                   ))}
                 </View>
                 <GlowButton
-                  label={packageId === "growth" ? "Growth-Pilot anfragen" : packageId === "elite" ? "Elite anfragen" : `Für ${euro(pkg.monthlyPriceCents)} starten`}
+                  label={packageId === "growth" ? "Growth-Pilot anfragen" : packageId === "elite" ? "Elite anfragen" : `Für ${euro(pkg.monthlyPriceCents)} im Monat zu Stripe`}
                   accent="magenta"
                   variant={pkg.id === AI_INFLUENZA_ENTRY_PACKAGE_ID ? "primary" : "secondary"}
                   disabled={packageId === "starter" && guestCheckout.isPending}
                   onPress={() => packageId === "starter" ? void startGuestCheckout("starter") : chooseInquiry(packageId)}
                 />
+                {packageId === "starter" && (checkoutError || checkout === "cancelled") ? (
+                  <View>
+                    <Text style={styles.checkoutError} accessibilityRole="alert">
+                      {checkoutError || "Du bist von Stripe zurückgekehrt. Hast du noch Fragen zum Starter-Paket?"}
+                    </Text>
+                    <GlowButton label="Starter-Gespräch anfragen" accent="cyan" variant="secondary" onPress={() => chooseInquiry("starter")} />
+                  </View>
+                ) : null}
                 {pilot ? <>
                   <GlowButton label="Leistungsblatt als PDF" accent="cyan" variant="secondary" onPress={() => void openPilotBrief()} />
                   {briefError ? <Text style={styles.error} accessibilityRole="alert">{briefError}</Text> : null}
@@ -337,12 +349,6 @@ export default function AiInfluenzaVerkaufsseite() {
               Keine Erfolgsgarantie und keine Reichweitenversprechen. Eine Anfrage löst keine Zahlung aus. Beim Growth-Pilot stimmen wir Kanal, Leistungen und Starttermin vor der Buchung ab. Werbebudget und laufende Kanalbetreuung sind nicht enthalten.
             </Text>
           </GlassCard>
-        
-          {checkoutError ? (
-            <Text style={styles.checkoutError} accessibilityRole="alert">
-              {checkoutError}
-            </Text>
-          ) : null}
 
           <LegalFooter context="AI Influenza Team" />
         </ScrollView>
