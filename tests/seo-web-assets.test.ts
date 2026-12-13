@@ -92,6 +92,7 @@ describe("Crawler-Dateien", () => {
       "https://app.cybersarah-ki.com/",
       "https://app.cybersarah-ki.com/ai-influenza",
       "https://app.cybersarah-ki.com/angebote",
+      "https://app.cybersarah-ki.com/content-plan-cafe",
       "https://app.cybersarah-ki.com/landing",
     ]);
     for (const entry of urls) {
