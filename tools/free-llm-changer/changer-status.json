@@ -1,16 +1,16 @@
 {
-  "stand": "2026-12-13T08:04:27",
+  "stand": "2026-12-13T23:59:17",
   "aktiv": "gemini",
   "aktiv_name": "Google Gemini Free Tier (Hauptkey)",
   "endpunkt": "https://generativelanguage.googleapis.com/v1beta/openai/",
-  "modell": "gemma-4-26b-a4b-it",
+  "modell": "gemini-flash-latest",
   "anbieter": [
     {
       "id": "gemini",
       "status": "VERFUEGBAR",
       "http_status": null,
-      "modell": "gemma-4-26b-a4b-it",
-      "detail": "gemma-4-26b-a4b-it",
+      "modell": "gemini-flash-latest",
+      "detail": "gemini-flash-latest",
       "hinweis": null
     },
     {
@@ -31,11 +31,11 @@
     },
     {
       "id": "openrouter",
-      "status": "VERFUEGBAR",
-      "http_status": null,
-      "modell": "google/gemma-4-31b-it:free",
-      "detail": "google/gemma-4-31b-it:free",
-      "hinweis": null
+      "status": "LIMIT ERREICHT",
+      "http_status": 429,
+      "modell": "recursive/flint-v1.1:free",
+      "detail": "429 recursive/flint-v1.1:free",
+      "hinweis": "Changer rotiert weiter"
     },
     {
       "id": "cerebras",
