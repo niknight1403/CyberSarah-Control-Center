@@ -55,6 +55,10 @@ import { invokeLLM } from "./_core/llm";
 import { retryFailedJobsControlled } from "./publishing-retry-service";
 import { resolveTikTokPublishStatus } from "../lib/tiktok-publish-status-logic";
 
+import {
+  isStudioPublishingJob, parseStudioPublishKey, studioPublicationEnabled, studioPublishingAsset, verifyStudioPublishingAsset,
+} from "./studio-publishing";
+
 const PUBLISHING_HTTP_TIMEOUT_MS = 15_000;
 const AUTOPILOT_INTERVAL_MS = 60_000;
 const AUTOPILOT_BATCH = 10;
@@ -140,6 +144,15 @@ export async function enqueueApprovedContentDraft(
 ): Promise<{ inserted: boolean; jobId: number | null }> {
   const db = await getDb();
   if (!db) throw new Error("Datenbank nicht verfuegbar — freigegebener Content nicht einreihbar.");
+  return enqueueApprovedContentDraftDb(db, userOpenId, draft);
+}
+
+/** Shared write path; the approval flow supplies its own transaction. */
+export async function enqueueApprovedContentDraftDb(
+  db: Pick<NonNullable<Awaited<ReturnType<typeof getDb>>>, "select" | "insert">,
+  userOpenId: string,
+  draft: { id: number; personaId: string; platform: string; topic: string; content: string },
+): Promise<{ inserted: boolean; jobId: number | null }> {
   const content = draft.content.trim();
   if (!userOpenId || !Number.isSafeInteger(draft.id) || draft.id < 1 || content.length < 10) throw new Error("Ungueltiger freigegebener Content-Draft.");
   const platform = draft.platform.trim().toLowerCase();
@@ -694,7 +707,18 @@ export async function processDueJobsForUser(userOpenId: string, now = new Date()
     try {
       let jobAssetUrl = job.assetUrl;
       const hasCarousel = Array.isArray(job.assetUrls) && job.assetUrls.length > 0;
-      if (job.platform === "instagram" && !jobAssetUrl && !hasCarousel) {
+      if (isStudioPublishingJob(job.dedupeKey)) {
+        const studioItem = parseStudioPublishKey(job.dedupeKey);
+        if (!studioItem || !studioPublicationEnabled()) throw new Error("Studio-Veröffentlichung ist blockiert.");
+        if (job.platform === "instagram" || job.platform === "tiktok") {
+          const expected = studioPublishingAsset(publicAssetBaseUrl(), studioItem);
+          if (!expected || expected !== jobAssetUrl || hasCarousel ||
+              (job.platform === "tiktok" && studioItem.kind !== "clip") ||
+              !(await verifyStudioPublishingAsset(studioItem, expected))) {
+            throw new Error("Studio-Medium öffentlich nicht erreichbar oder Integritätsprüfung fehlgeschlagen.");
+          }
+        }
+      } else if (job.platform === "instagram" && !jobAssetUrl && !hasCarousel) {
         const base = publicAssetBaseUrl();
         if (base) {
           jobAssetUrl = autoCardAssetUrl(base, job.id);

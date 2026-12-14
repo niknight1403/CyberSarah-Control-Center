@@ -5,7 +5,7 @@
  *
  * Aufruf (im Workflow):
  *   HEALTH_STATUS=503 HEALTH_BODY_FILE=/tmp/health-body.json \
- *   HEALTH_URL=https://app.cybersarah-ki.com/api/health \
+ *   HEALTH_URL=https://cybersarah-control-center-hmlc.onrender.com/api/health \
  *   ALERT_TIMESTAMP="2026-11-28 04:20 UTC" \
  *   node scripts/uptime-alert-report.mjs --out /tmp/uptime-alert
  *
@@ -38,7 +38,7 @@ const classification = classifyHealthResponse({
 });
 
 const timestamp = process.env.ALERT_TIMESTAMP ?? new Date().toISOString().replace("T", " ").slice(0, 16) + " UTC";
-const healthUrl = process.env.HEALTH_URL ?? "https://app.cybersarah-ki.com/api/health";
+const healthUrl = process.env.HEALTH_URL ?? "https://cybersarah-control-center-hmlc.onrender.com/api/health";
 
 writeFileSync(`${outPrefix}-title.txt`, buildAlertTitle(classification));
 writeFileSync(

@@ -215,6 +215,42 @@ describe(
     delete process.env.AI_OLLAMA_MODEL;
   });
 
+  it("does not call a globally enabled paid route when the invocation is free-only", async () => {
+    delete process.env.AI_GEMINI_API_KEY;
+    const fetcher = vi.fn(async (_url: string) => new Response(null, { status: 404 }));
+    vi.stubGlobal("fetch", fetcher);
+    await expect(invokeLLM({ freeOnly: true, messages: [{ role: "user", content: "hi" }] })).rejects.toThrow();
+    expect(fetcher).toHaveBeenCalled();
+    expect(fetcher.mock.calls.every((args) => !String(args[0]).includes(OPENAI_URL))).toBe(true);
+  });
+
+  it("keeps upstream response bodies and status text out of diagnostics", async () => {
+    const privateText = "provider-private diagnostic";
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.endsWith("/models")) return new Response(null, { status: 404 });
+      return new Response(JSON.stringify({ error: "incorrect api key: " + privateText }), {
+        status: 400, statusText: privateText,
+      });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    await expect(invokeLLM({ model: "configured-model", messages: [{ role: "user", content: "hi" }] })).rejects.toThrow(
+      /Authentifizierungs- oder Guthaben-Fehlern(?!.*provider-private)/,
+    );
+  });
+
+  it("honors the total deadline without trying additional providers", async () => {
+    const fetcher = vi.fn((_url: string, init?: RequestInit): Promise<Response> =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new Error("provider-private diagnostic")), { once: true });
+      }),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    await expect(invokeLLM({ timeoutMs: 30, messages: [{ role: "user", content: "hi" }] })).rejects.toThrow(
+      /^LLM request timed out$/,
+    );
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it("wirft den letzten Fehler, wenn alle Keys der Kette scheitern", async () => {
     const calls: Call[] = [];
     vi.stubGlobal(

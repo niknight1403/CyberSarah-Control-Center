@@ -313,3 +313,24 @@ describe("pickFreshDeploy (Sprint-85-Follow-up: False-Green-Fix)", () => {
     expect(deployPgPoolConfig("postgresql://u:p@db.example/db?sslmode=verify-full").ssl).toEqual({ rejectUnauthorized: true });
   });
 });
+
+describe("mail deployment", () => {
+  it("preserves Render defaults and rejects partial or invalid selections", async () => {
+    const { mailDeploymentEnv } = await import("../lib/render-deploy-logic.mjs");
+    expect(mailDeploymentEnv({})).toEqual([]);
+    expect(() => mailDeploymentEnv({ MAIL_PROVIDER: "gmail" })).toThrow("GMAIL_CLIENT_ID");
+    expect(() => mailDeploymentEnv({ MAIL_PROVIDER: "unknown" })).toThrow("MAIL_PROVIDER");
+    expect(mailDeploymentEnv({ MAIL_PROVIDER: "resend", GMAIL_REFRESH_TOKEN: "unused" })).toEqual(["MAIL_PROVIDER=resend"]);
+  });
+  it("passes the complete OAuth set and hides it in deployment logs", async () => {
+    const { mailDeploymentEnv } = await import("../lib/render-deploy-logic.mjs");
+    const env = { MAIL_PROVIDER: "gmail", GMAIL_CLIENT_ID: "client-value", GMAIL_CLIENT_SECRET: "secret-value", GMAIL_REFRESH_TOKEN: "refresh-value==" };
+    const lines = mailDeploymentEnv(env);
+    const entries = envVarsFromLines(lines);
+    expect(Object.fromEntries(entries.map(({key,value}) => [key,value]))).toEqual(env);
+    for (const log of [lines.join("\n"), JSON.stringify(entries, null, 2)]) {
+      expect(maskSecrets(log)).not.toContain("-value");
+    }
+    expect(() => mailDeploymentEnv({...env, GMAIL_REFRESH_TOKEN: "x\nOTHER=y"})).toThrow("GMAIL_REFRESH_TOKEN");
+  });
+});

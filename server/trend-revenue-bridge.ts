@@ -11,7 +11,6 @@
  * revenue_daily_stats fuer das Growth-Dashboard.
  */
 
-import axios from "axios";
 import { z } from "zod";
 import { desc, eq, gte, sql } from "drizzle-orm";
 import { router, adminProcedure } from "./_core/trpc";
@@ -20,38 +19,16 @@ import { getDb } from "./db";
 import { affiliateProducts, conversionEvents, revenueDailyStats } from "../drizzle/schema";
 import {
   buildViralContentMessages,
-  parseGoogleTrendsRss,
   parseViralContent,
   rankTrendsForProduct,
   type RankedTrend,
-  type TrendSignal,
 } from "../lib/trend-content-logic";
 import { countPendingDraftsByKind, insertPendingDraft } from "./draft-engine";
 import { DRAFT_MAX_PENDING_PER_KIND } from "../lib/draft-engine-logic";
 
-const TRENDS_RSS_DE = "https://trends.google.com/trending/rss?geo=DE";
-const USER_AGENT =
-  process.env.DDG_USER_AGENT ??
-  "Mozilla/5.0 (compatible; CyberSarahControlCenter/4.2; +https://github.com/niknight1403/CyberSarah-Control-Center)";
+import { fetchTrendSignals } from "./trend-signal-provider";
 
-/** Holt und parst den oeffentlichen Google-Trends-RSS (nie werfend). */
-export async function fetchTrendSignals(): Promise<{ ok: boolean; trends: TrendSignal[]; detail: string }> {
-  try {
-    const response = await axios.get<string>(TRENDS_RSS_DE, {
-      headers: { "User-Agent": USER_AGENT, Accept: "application/rss+xml, application/xml, text/xml" },
-      timeout: 8000,
-      responseType: "text",
-    });
-    const parsed = parseGoogleTrendsRss(typeof response.data === "string" ? response.data : "");
-    return { ok: parsed.ok, trends: parsed.trends, detail: parsed.detail };
-  } catch (error) {
-    return {
-      ok: false,
-      trends: [],
-      detail: `Trends nicht erreichbar: ${error instanceof Error ? error.message : "unbekannter Fehler"}`,
-    };
-  }
-}
+export { fetchTrendSignals } from "./trend-signal-provider";
 
 async function generateContentDraft(input: {
   productTitle: string;
@@ -71,8 +48,8 @@ async function generateContentDraft(input: {
     const result = await invokeLLM({ model: "gpt-4o-mini", maxTokens: 900, messages });
     const content = result.choices[0]?.message?.content;
     raw = typeof content === "string" ? content : "";
-  } catch (error) {
-    return { ok: false, detail: `LLM nicht erreichbar: ${error instanceof Error ? error.message : "unbekannt"}` };
+  } catch {
+    return { ok: false, detail: "LLM nicht erreichbar. Erneut versuchen." };
   }
   const pkg = parseViralContent(raw, {
     platform: input.platform,
@@ -114,7 +91,7 @@ export const trendRevenueRouter = router({
       if (!product) return { ...fetched, ranked: [], detail: "Produkt nicht gefunden." };
       const terms = [product.title ?? "", product.slug ?? ""];
       const ranked = rankTrendsForProduct(fetched.trends, terms).slice(0, 10);
-      return { ok: true, trends: fetched.trends, detail: fetched.detail, ranked };
+      return { ...fetched, ranked };
     }),
 
   /** Erzeugt einen viralen Content-Entwurf fuer ein Produkt (HITL-Queue). */

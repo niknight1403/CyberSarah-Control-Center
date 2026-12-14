@@ -106,30 +106,57 @@ async function resolveDns(
   type: string,
   fetchImpl: typeof fetch,
   timeoutMs: number,
-): Promise<string[]> {
-  const endpoint = `${DOH_ENDPOINT}?name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`;
+): Promise<string[] | null> {
+  for (const resolver of [DOH_ENDPOINT, "https://dns.google/resolve"]) {
+    const values = await queryDns(resolver, name, type, fetchImpl, timeoutMs);
+    if (values !== null) return values;
+  }
+  return null;
+}
+
+async function queryDns(
+  resolver: string,
+  name: string,
+  type: string,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+): Promise<string[] | null> {
+  const endpoint = `${resolver}?name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`;
   const { status, body } = await fetchJson(
     endpoint,
     { headers: { accept: "application/dns-json" } },
     fetchImpl,
     Math.min(timeoutMs, 8_000),
   );
-  if (status !== 200) return [];
-  const answers = (body as { Answer?: { data?: unknown }[] } | null)?.Answer;
-  if (!Array.isArray(answers)) return [];
-  return answers.flatMap((answer) => (typeof answer?.data === "string" ? [answer.data] : []));
+  const dns = body as { Status?: number; TC?: boolean; Answer?: { data?: unknown }[] } | null;
+  if (status !== 200 || !dns || dns.TC) return null;
+  if (dns.Status === 3) return [];
+  if (dns.Status !== 0) return null;
+  const answers = dns.Answer;
+  if (answers === undefined) return [];
+  if (!Array.isArray(answers) || answers.some(item => typeof item?.data !== "string")) return null;
+  return answers.map(item => String(item.data));
 }
 
 async function resolveResendRecords(
+  domain: string,
   records: readonly ResendRecord[],
   fetchImpl: typeof fetch,
   timeoutMs: number,
-): Promise<Record<string, string[]>> {
+) {
+  const unavailable: string[] = [];
   const liveDns: Record<string, string[]> = {};
   for (const record of records) {
-    liveDns[`${record.type}:${record.name}`] = await resolveDns(record.name, record.type, fetchImpl, timeoutMs);
+    const zone = domain.toLowerCase().replace(/\.$/, "");
+    const label = record.name.toLowerCase().replace(/\.$/, "");
+    const host = label === "@" || !label ? zone
+      : label === zone || label.endsWith("." + zone) || record.name.endsWith(".") ? label
+      : label + "." + zone;
+    const values = await resolveDns(host, record.type, fetchImpl, timeoutMs);
+    if (values === null) unavailable.push(record.type + " " + host);
+    else liveDns[record.type + ":" + record.name] = values;
   }
-  return liveDns;
+  return { liveDns, unavailable };
 }
 
 function withProvider(result: ProbeResult, provider: LiveProbeProvider): ProviderProbeResult {
@@ -196,8 +223,10 @@ export async function collectLiveProbes(options: LiveProbeOptions = {}): Promise
       );
       if (detailResponse.status === 200) {
         const records = extractResendRecords(detailResponse.body);
-        const liveDns = await resolveResendRecords(records, fetchImpl, timeoutMs);
-        const alignment = evaluateDnsAlignment(records, liveDns);
+        const { liveDns, unavailable } = await resolveResendRecords(evaluation.domain.name, records, fetchImpl, timeoutMs);
+        const alignment = unavailable.length
+          ? { severity: "fail" as const, detail: "DNS-Abfrage fehlgeschlagen für " + unavailable.join(", ") }
+          : evaluateDnsAlignment(records, liveDns);
         results.push(withProvider({ name: "Resend-DNS-Records", severity: alignment.severity, detail: alignment.detail }, "resend"));
       } else {
         results.push(
@@ -213,13 +242,13 @@ export async function collectLiveProbes(options: LiveProbeOptions = {}): Promise
       }
 
       const dmarcValues = await resolveDns(`_dmarc.${evaluation.domain.name}`, "TXT", fetchImpl, timeoutMs);
-      const hasDmarc = dmarcValues.some((value) => value.toLowerCase().includes("v=dmarc1"));
+      const hasDmarc = dmarcValues?.some((value) => value.toLowerCase().includes("v=dmarc1"));
       results.push(
         withProvider(
           {
             name: "DMARC-Record",
             severity: hasDmarc ? "pass" : "warn",
-            detail: hasDmarc
+            detail: dmarcValues === null ? "DMARC-Abfrage fehlgeschlagen" : hasDmarc
               ? "DMARC-Richtlinie veroeffentlicht"
               : `kein TXT _dmarc.${evaluation.domain.name} — Zustellbarkeit leidet, Spam-Einstufung wahrscheinlicher`,
           },

@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { GlassCard, StatusChip } from "@/components/glass/glass-primitives";
+import { creatorErrorCode, creatorMutationOptions, creatorQueryOptions } from "@/lib/creator-request-deadline";
 import { trpc } from "@/lib/trpc";
 import {
   draftApprovalHint,
@@ -64,11 +65,11 @@ export function AutonomousDraftsCard({ kinds, accent = "purple", onAdoptIdea, on
   /** Bericht des Engine-Laufs: was entstanden ist und was (noch) fehlt. */
   const [runReport, setRunReport] = useState<string>("");
 
-  const meQuery = trpc.auth.me.useQuery(undefined, { staleTime: 60_000 });
-  const isAdmin = meQuery.data?.role === "admin";
-  const queueQuery = trpc.draftEngine.queue.useQuery(undefined, { enabled: isAdmin, retry: false, staleTime: 15_000 });
-  const decideMutation = trpc.draftEngine.decide.useMutation();
-  const runMutation = trpc.draftEngine.runNow.useMutation();
+  const meQuery = trpc.auth.me.useQuery(undefined, { ...creatorQueryOptions, staleTime: 60_000 });
+  const isAdmin = meQuery.data?.role === "admin" && !meQuery.isError;
+  const queueQuery = trpc.draftEngine.queue.useQuery(undefined, { ...creatorQueryOptions, enabled: isAdmin, staleTime: 15_000 });
+  const decideMutation = trpc.draftEngine.decide.useMutation(creatorMutationOptions);
+  const runMutation = trpc.draftEngine.runNow.useMutation(creatorMutationOptions);
   const autoStarted = useRef(false);
   const utils = trpc.useUtils();
 
@@ -78,8 +79,8 @@ export function AutonomousDraftsCard({ kinds, accent = "purple", onAdoptIdea, on
     .filter((row) => row.kind !== "revenue-loop" || !revenueHubs?.length || revenueHubs.includes(revenueDraftHub(row.payload)));
 
   useEffect(() => {
-    if (!autoGenerate || autoStarted.current || queueQuery.isLoading || queueQuery.isError) return;
-    if (meQuery.data?.role !== "admin" || rows.length > 0) return;
+    if (!autoGenerate || autoStarted.current || !queueQuery.isSuccess || queueQuery.isFetching || runMutation.isPending) return;
+    if (!isAdmin || rows.length > 0) return;
     autoStarted.current = true;
     runMutation.mutate(undefined, {
       onSuccess: async (data) => {
@@ -90,9 +91,10 @@ export function AutonomousDraftsCard({ kinds, accent = "purple", onAdoptIdea, on
         // Nicht endlos automatisch wiederholen; manueller Button bleibt verfuegbar.
       },
     });
-  }, [autoGenerate, meQuery.data?.role, queueQuery.isError, queueQuery.isLoading, rows.length, runMutation, utils.draftEngine.queue]);
+  }, [autoGenerate, isAdmin, queueQuery.isFetching, queueQuery.isSuccess, rows.length, runMutation, utils.draftEngine.queue]);
 
   const decide = async (row: DraftRow, action: "approve" | "reject") => {
+    if (busyId !== null || !queueQuery.isSuccess || queueQuery.isFetching || !isAdmin) return;
     setNotice(null);
     setBusyId(row.id);
     try {
@@ -123,7 +125,9 @@ export function AutonomousDraftsCard({ kinds, accent = "purple", onAdoptIdea, on
         setNotice({ id: row.id, text: result.reason });
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Freigabe fehlgeschlagen. Bitte erneut versuchen.";
+      const code = creatorErrorCode(error instanceof Error ? error : null);
+      const message = `Freigabestatus nicht bestätigt [${code}]. Bitte Queue prüfen, bevor du es erneut versuchst.`;
+      void utils.draftEngine.queue.invalidate();
       setNotice({ id: row.id, text: message });
     } finally {
       setBusyId(null);
@@ -136,63 +140,93 @@ export function AutonomousDraftsCard({ kinds, accent = "purple", onAdoptIdea, on
       <Text style={styles.subtitle}>
         {kinds.map((kind) => draftKindLabel(kind)).join(" · ")} — erzeugt von der täglichen Draft-Engine, warten auf deine Freigabe.
       </Text>
-      {meQuery.isLoading ? (
-        <Text style={styles.emptyNote}>Administratorrechte werden geprüft …</Text>
+      {meQuery.isError ? (
+        <View style={styles.emptyWrap}>
+          <Text style={styles.errorNote} accessibilityRole="alert">Anmeldung konnte nicht geprüft werden [{creatorErrorCode(meQuery.error)}].</Text>
+          <Pressable accessibilityRole="button" disabled={meQuery.isFetching} onPress={() => void meQuery.refetch()} style={styles.generateButton}>
+            <Text style={styles.generateText}>Anmeldung erneut prüfen</Text>
+          </Pressable>
+        </View>
+      ) : meQuery.isLoading ? (
+        <Text style={styles.emptyNote} accessibilityLiveRegion="polite">Administratorrechte werden geprüft …</Text>
       ) : !isAdmin ? (
         <Text style={styles.emptyNote}>Zentrale Freigabe-Entwürfe sind nur für Administratoren zugänglich.</Text>
-      ) : queueQuery.isLoading || runMutation.isPending ? (
-        <View style={styles.loadingRow}>
-          <ActivityIndicator color={glassPalette[accent]} />
-          <Text style={styles.emptyNote}>{runMutation.isPending ? "Autonome Engine erzeugt fehlende Entwürfe … (Zeitbudget 25 s, danach ehrlicher Teilbericht)" : "Entwürfe werden geladen …"}</Text>
-        </View>
-      ) : queueQuery.isError ? (
-        <Text style={styles.errorNote}>Freigabe-Queue nicht erreichbar: {queueQuery.error.message}</Text>
-      ) : rows.length === 0 ? (
-        <View style={styles.emptyWrap}>
-          <Text style={styles.emptyNote}>Keine offenen Entwürfe für diesen Bereich.</Text>
-          {runReport ? <Text style={styles.errorNote}>{runReport}</Text> : null}
-          {runMutation.error ? <Text style={styles.errorNote}>Automatischer Lauf fehlgeschlagen: {runMutation.error.message}</Text> : null}
-          {meQuery.data?.role === "admin" ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Fehlende Entwürfe jetzt erzeugen"
-              disabled={runMutation.isPending}
-              onPress={() => runMutation.mutate(undefined, { onSuccess: async (data) => { setRunReport(describeRun(data?.result)); await utils.draftEngine.queue.invalidate(); } })}
-              style={styles.generateButton}
-            >
-              <Text style={styles.generateText}>Entwürfe jetzt erzeugen</Text>
+      ) : (
+        <>
+          {queueQuery.isLoading ? (
+            <View style={styles.loadingRow} accessibilityLiveRegion="polite">
+              <ActivityIndicator color={glassPalette[accent]} />
+              <Text style={styles.emptyNote}>Entwürfe werden geladen …</Text>
+            </View>
+          ) : null}
+          {queueQuery.isError || queueQuery.isRefetching ? (
+            <View style={styles.emptyWrap}>
+              {queueQuery.isError ? (
+                <Text style={styles.errorNote} accessibilityRole="alert">
+                  {queueQuery.data ? "Letzter geladener Stand. " : ""}
+                  Freigabe-Queue nicht erreichbar [{creatorErrorCode(queueQuery.error)}].
+                </Text>
+              ) : <Text style={styles.emptyNote} accessibilityLiveRegion="polite">Freigabe-Queue wird aktualisiert …</Text>}
+              {queueQuery.isError ? (
+                <Pressable accessibilityRole="button" disabled={queueQuery.isFetching} onPress={() => void queueQuery.refetch()} style={styles.generateButton}>
+                  <Text style={styles.generateText}>Entwürfe erneut laden</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+          {runMutation.isPending ? (
+            <Text style={styles.emptyNote} accessibilityLiveRegion="polite">Autonome Engine erzeugt fehlende Entwürfe …</Text>
+          ) : null}
+          {runReport ? <Text style={styles.emptyNote} accessibilityLiveRegion="polite">{runReport}</Text> : null}
+          {runMutation.error ? <Text style={styles.errorNote} accessibilityRole="alert">Laufstatus nicht bestätigt [{creatorErrorCode(runMutation.error)}]. Vor einem weiteren Lauf zuerst die Queue prüfen.</Text> : null}
+          {runMutation.error && !queueQuery.isError ? (
+            <Pressable accessibilityRole="button" disabled={queueQuery.isFetching} onPress={() => void queueQuery.refetch().then(result => { if (result.isSuccess) runMutation.reset(); })} style={styles.generateButton}>
+              <Text style={styles.generateText}>Queue nach Lauf prüfen</Text>
             </Pressable>
           ) : null}
-        </View>
-      ) : (
-        rows.map((row) => (
-          <View key={row.id} style={styles.row}>
-            <View style={styles.rowHeader}>
-              <StatusChip label={draftKindLabel(row.kind)} accent={accent} />
-              <Text style={styles.hint}>{draftApprovalHint(row.kind)}</Text>
-            </View>
-            <Text style={styles.payload}>{describePayload(row)}</Text>
-            {notice?.id === row.id ? <Text style={styles.errorNote}>{notice.text}</Text> : null}
-            <View style={styles.buttonRow}>
+          {queueQuery.isSuccess && !queueQuery.isFetching && rows.length === 0 && !runMutation.isPending ? (
+            <View style={styles.emptyWrap}>
+              <Text style={styles.emptyNote}>Keine offenen Entwürfe für diesen Bereich.</Text>
               <Pressable
-                accessibilityLabel={`Entwurf ${row.id} freigeben`}
-                disabled={busyId === row.id}
-                onPress={() => void decide(row, "approve")}
-                style={[styles.approveButton, busyId === row.id && { opacity: 0.5 }]}
+                accessibilityRole="button"
+                accessibilityLabel="Fehlende Entwürfe jetzt erzeugen"
+                disabled={Boolean(runMutation.error)}
+                onPress={() => runMutation.mutate(undefined, { onSuccess: async (data) => { setRunReport(describeRun(data?.result)); await utils.draftEngine.queue.invalidate(); } })}
+                style={styles.generateButton}
               >
-                <Text style={styles.approveText}>{busyId === row.id ? "…" : "Freigeben"}</Text>
-              </Pressable>
-              <Pressable
-                accessibilityLabel={`Entwurf ${row.id} ablehnen`}
-                disabled={busyId === row.id}
-                onPress={() => void decide(row, "reject")}
-                style={[styles.rejectButton, busyId === row.id && { opacity: 0.5 }]}
-              >
-                <Text style={styles.rejectText}>Ablehnen</Text>
+                <Text style={styles.generateText}>Entwürfe jetzt erzeugen</Text>
               </Pressable>
             </View>
-          </View>
-        ))
+          ) : null}
+          {rows.map((row) => (
+            <View key={row.id} style={styles.row}>
+              <View style={styles.rowHeader}>
+                <StatusChip label={draftKindLabel(row.kind)} accent={accent} />
+                <Text style={styles.hint}>{draftApprovalHint(row.kind)}</Text>
+              </View>
+              <Text style={styles.payload}>{describePayload(row)}</Text>
+              {notice?.id === row.id ? <Text style={styles.errorNote}>{notice.text}</Text> : null}
+              <View style={styles.buttonRow}>
+                <Pressable
+                  accessibilityLabel={`Entwurf ${row.id} freigeben`}
+                  disabled={busyId !== null || queueQuery.isFetching || !queueQuery.isSuccess}
+                  onPress={() => void decide(row, "approve")}
+                  style={[styles.approveButton, busyId === row.id && { opacity: 0.5 }]}
+                >
+                  <Text style={styles.approveText}>{busyId === row.id ? "…" : "Freigeben"}</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityLabel={`Entwurf ${row.id} ablehnen`}
+                  disabled={busyId !== null || queueQuery.isFetching || !queueQuery.isSuccess}
+                  onPress={() => void decide(row, "reject")}
+                  style={[styles.rejectButton, busyId === row.id && { opacity: 0.5 }]}
+                >
+                  <Text style={styles.rejectText}>Ablehnen</Text>
+                </Pressable>
+              </View>
+            </View>
+          ))}
+        </>
       )}
     </GlassCard>
   );
@@ -227,7 +261,7 @@ function createStyles() {
     card: { gap: 12 },
     loadingRow: { alignItems: "center", flexDirection: "row", gap: 10 },
     emptyWrap: { gap: 10 },
-    generateButton: { alignItems: "center", borderColor: glassPalette.purple, borderRadius: 12, borderWidth: 1, paddingVertical: 10 },
+    generateButton: { alignItems: "center", borderColor: glassPalette.purple, borderRadius: 12, borderWidth: 1, minHeight: 44, justifyContent: "center", paddingVertical: 10 },
     generateText: { color: glassPalette.purple, fontSize: 12, fontWeight: "800" },
     title: { color: glassSurface.textPrimary, fontSize: 17, fontWeight: "900" },
     subtitle: { color: glassSurface.textSecondary, fontSize: 11, lineHeight: 16 },

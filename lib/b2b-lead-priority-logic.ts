@@ -35,7 +35,7 @@ export type PrioritySignal = {
 export type LeadPriority = {
   priorityScore: number;
   band: "hot" | "warm" | "kalt";
-  /** Erwarteter Monatsumsatz in Cent, wenn der Kontakt passt. */
+  /** Modelliertes Paketpotenzial in Cent; weder Ist-Umsatz noch wahrscheinlichkeitgewichtete Prognose. */
   expectedMonthlyCents: number;
   signals: PrioritySignal[];
   /** Warum dieser Rang — in einem Satz, ohne Marketing-Sprache. */
@@ -191,6 +191,7 @@ export function prioritizeIntroLeads(leads: readonly PriorizableLead[]): {
     hot: number;
     warm: number;
     kalt: number;
+    /** Ungewichtetes Modellpotenzial, kein Zahlungseingang. */
     expectedMonthlyCents: number;
     /** Wie viele Starter-Kunden dieser Bestand an Business-Potenzial entspricht. */
     starterEquivalent: number;

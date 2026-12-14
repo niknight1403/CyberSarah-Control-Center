@@ -1,3 +1,4 @@
+import { gmailHealth } from "./gmail";
 /**
  * Holt die Domainliste des Mailanbieters und bewertet die Absenderadresse.
  *
@@ -30,6 +31,7 @@ async function fetchDomains(apiKey: string): Promise<ProviderDomain[] | null> {
 }
 
 export async function checkEmailDomain(env: Record<string, string | undefined> = process.env as Record<string, string | undefined>): Promise<EmailDomainCheck> {
+  if (env.MAIL_PROVIDER === "gmail") return gmailHealth(env);
   const now = Date.now();
   if (cache && now - cache.at < CACHE_MS) return cache.value;
 

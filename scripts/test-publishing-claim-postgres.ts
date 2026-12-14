@@ -13,6 +13,7 @@ import axios from "axios";
 import {reconcileUncertainPublishingJob, listUncertainPublishingForAdmin, listPublishingReviewHistory} from "../server/publishing-review";
 import {retryFailedPublishingJobsDb} from "../server/publishing-service";
 import {publishingOpsOverviewDb} from "../server/publishing-ops";
+import { decideDraftDb } from "../server/draft-engine";
 
 async function main(): Promise<void> {
   const value = process.env.PUBLISHING_INTEGRATION_DATABASE_URL ?? "";
@@ -80,6 +81,35 @@ async function main(): Promise<void> {
       VALUES('owner-a','product','reach','nova','x',1,'one', $1) RETURNING id`,
       [new Date(now.getTime()-60_000)])).rows[0].id as number;
     const wa=drizzle(a), wb=drizzle(b);
+    // Exercise the real transactional approval code on disposable PostgreSQL.
+    await setup.query(`CREATE TYPE draft_kind AS ENUM ('content','revenue-loop','idea');
+      CREATE TYPE draft_status AS ENUM ('pending','approved','rejected');
+      CREATE TABLE "draftQueue" (
+        id serial PRIMARY KEY, kind draft_kind NOT NULL, title varchar(200) NOT NULL,
+        payload jsonb NOT NULL, status draft_status NOT NULL DEFAULT 'pending',
+        "createdBy" varchar(64) NOT NULL DEFAULT 'draft-engine',
+        "dedupeKey" varchar(220), created_at timestamptz NOT NULL DEFAULT now(),
+        decided_at timestamptz, "decidedBy" varchar(64)
+      )`);
+    const draftPayload = JSON.stringify({ personaId: "nova", platform: "x", topic: "CI", content: "Approved content for a database test." });
+    const createDraft = async () => (await setup.query(
+      'INSERT INTO "draftQueue" (kind,title,payload) VALUES ($1,$2,$3) RETURNING id',
+      ["content", "CI", draftPayload])).rows[0].id as number;
+    const draftId = await createDraft();
+    const decisions = await Promise.all(Array.from({ length: 8 }, (_, i) =>
+      decideDraftDb(i % 2 ? wa : wb, draftId, "approve", i % 2 ? "owner-a" : "owner-b")));
+    assert.equal(decisions.filter(Boolean).length, 1);
+    assert(decisions.find(Boolean)?.processing?.jobId);
+    assert.equal((await setup.query('SELECT count(*)::int AS n FROM "publishingJobs" WHERE source_draft_id=$1', [draftId])).rows[0].n, 1);
+    const failedId = await createDraft();
+    await setup.query(`ALTER TABLE "publishingJobs" ADD CONSTRAINT ci_reject_draft CHECK (source_draft_id IS DISTINCT FROM ${failedId})`);
+    await assert.rejects(() => decideDraftDb(wa, failedId, "approve", "owner-a"));
+    assert.equal((await setup.query('SELECT status FROM "draftQueue" WHERE id=$1', [failedId])).rows[0].status, "pending");
+    assert.equal((await setup.query('SELECT count(*)::int AS n FROM "publishingJobs" WHERE source_draft_id=$1', [failedId])).rows[0].n, 0);
+    await setup.query('ALTER TABLE "publishingJobs" DROP CONSTRAINT ci_reject_draft');
+    // Keep the existing publishing worker fixtures independent.
+    await setup.query('DELETE FROM "publishingJobs" WHERE source_draft_id=$1', [draftId]);
+
     // Both workers read the same due candidate before either claims it.
     const parallel = await Promise.all(
       Array.from({length:24},(_,idx)=>claimDuePublishingJob(idx%2?wa:wb,created,"owner-a",now))

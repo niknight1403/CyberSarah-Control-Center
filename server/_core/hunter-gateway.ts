@@ -1,3 +1,4 @@
+import { llmAttemptSignal, LlmRequestTimeout } from "./llm-request-budget";
 import type { InvokeResult, ModelsResponse } from "./llm";
 
 type Config = { base: string; key: string };
@@ -16,11 +17,11 @@ export function hunterConfig(env: Record<string, string | undefined> = process.e
   } catch { throw new Error("Invalid central Free Route Hunter configuration"); }
 }
 async function request(config: Config, path: "/models" | "/capabilities" | "/chat/completions",
-  fetcher: typeof fetch, payload?: Record<string, unknown>): Promise<unknown> {
+  fetcher: typeof fetch, payload?: Record<string, unknown>, budget?: AbortSignal): Promise<unknown> {
   const chat = path === "/chat/completions";
   try {
     const res = await fetcher(config.base + path, { method: chat ? "POST" : "GET",
-      redirect: "error", signal: AbortSignal.timeout(chat ? 75_000 : 5_000),
+      redirect: "error", signal: budget ? llmAttemptSignal(budget, chat ? 60_000 : 5_000) : AbortSignal.timeout(chat ? 60_000 : 5_000),
       headers: { Authorization: "Bearer " + config.key, "X-Route-Hunter-Free-Only": "1",
         ...(chat ? { "Content-Type": "application/json" } : {}) },
       ...(chat ? { body: JSON.stringify({ ...payload, model: "free", stream: false }) } : {}) });
@@ -42,7 +43,10 @@ async function request(config: Config, path: "/models" | "/capabilities" | "/cha
       }
       return JSON.parse(Buffer.concat(chunks).toString("utf8"));
     } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
-  } catch { throw new Error("Central Free Route Hunter unavailable"); }
+  } catch {
+    if (budget?.aborted) throw new LlmRequestTimeout();
+    throw new Error("Central Free Route Hunter unavailable");
+  }
 }
 type Status = { status: "unavailable" | "ready" | "stale"; revision: string | null; routeCount: number; liveVerified: false };
 let cached: { config: Config; status: Status; at: number } | undefined;
@@ -76,8 +80,8 @@ export async function syncHunter(config: Config, fetcher: typeof fetch = fetch):
   pending = entry;
   return entry.run;
 }
-export async function hunterChat(config: Config, payload: Record<string, unknown>, fetcher: typeof fetch = fetch): Promise<InvokeResult> {
-  const value = await request(config, "/chat/completions", fetcher, payload) as InvokeResult;
+export async function hunterChat(config: Config, payload: Record<string, unknown>, fetcher: typeof fetch = fetch, budget?: AbortSignal): Promise<InvokeResult> {
+  const value = await request(config, "/chat/completions", fetcher, payload, budget) as InvokeResult;
   const message = value?.choices?.[0]?.message;
   if (!message || !(typeof message.content === "string" && message.content.trim() || Array.isArray(message.tool_calls) && message.tool_calls.length))
     throw new Error("Central Free Route Hunter invalid completion");
