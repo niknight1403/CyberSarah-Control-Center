@@ -9,3 +9,9 @@ Für den zentralen Transaktionsversand einschließlich Gastkäufen und Aufrufen 
 5. Unter /api/ready den Eintrag checks.email kontrollieren. Die Prüfung bestätigt Konto und Versandrecht. Die tatsächliche Zustellung separat mit einer autorisierten Testnachricht prüfen. Bei unklarem Versandstatus vor Wiederholung den Gesendet-Ordner kontrollieren.
 
 Google-Anleitung https://developers.google.com/identity/protocols/oauth2/web-server
+
+## Manuelles Render-Deployment über GitHub Actions
+
+Alternativ zur direkten Einrichtung in Render unter Settings → Secrets and variables → Actions die drei GMAIL-Werte als Repository Secrets speichern. Erst danach die Repository-Variable MAIL_PROVIDER auf gmail setzen. Den Workflow Render Deploy auf main mit Ziel app ausführen, sobald die Änderung integriert ist. Der automatische Git-Deploy allein übernimmt keine GitHub Secrets.
+
+Eine fehlende Variable behält die vorhandene Render-Konfiguration bei. Für die Rückkehr zu Resend ausdrücklich resend setzen und erneut deployen. Bei unvollständigen Gmail-Daten bricht der App-Deploy vor der ENV-Aktualisierung ab.

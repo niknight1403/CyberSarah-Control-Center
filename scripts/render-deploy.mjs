@@ -19,6 +19,7 @@
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
+  mailDeploymentEnv,
   buildServiceCreateRequest,
   buildServiceEnv,
   mergePersistedRenderEnvVars,
@@ -216,7 +217,7 @@ async function upsertService({ serviceName, envLines, rootDir, healthCheckPath }
 
   if (dryRun) {
     // Kein API-Kontakt im Dry-Run — nur Request-Body zeigen.
-    console.log(maskSecrets(JSON.stringify(requestBody, null, 2)));
+    console.log(maskSecrets(JSON.stringify(requestBody, (key, value) => key === "value" ? "***" : value, 2)));
     log("Dry-Run: keine Ressourcen angelegt, Secrets maskiert.");
     return { service: null, publicUrl: assumedUrl };
   }
@@ -293,7 +294,7 @@ function makeAppEnvBuilder(databaseUrl) {
   // (Dev-Agent-Tools, Content-Kanaele, E-Mail). Wie bei den Publishing-Tokens:
   // nur gesetzt, wenn das GitHub-Secret existiert; fehlende Keys bleiben leer
   // und der Server meldet ehrlich "nicht konfiguriert".
-  const integrationExtra = [];
+  const integrationExtra = mailDeploymentEnv(process.env);
   for (const key of [
     "STRIPE_SECRET_KEY_2",
     "ADMIN_GITHUB_TOKEN",
