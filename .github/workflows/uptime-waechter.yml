@@ -2,7 +2,7 @@ name: Uptime-Waechter
 
 # Sprint 92: Kostenloser Uptime-Monitor als GitHub-Actions-Cron — ersetzt eine
 # UptimeRobot-Anmeldung. Prueft alle 30 Minuten die Produktiv-Gesundheit von
-# app.cybersarah-ki.com von AUSSEN (GitHub-Runner in Azure, nicht Render-seitig).
+# cybersarah-control-center-hmlc.onrender.com von AUSSEN (GitHub-Runner in Azure, nicht Render-seitig).
 # Verhalten:
 # - Ausfall (kein HTTP 200 nach 3 Versuchen): legt genau EIN offenes Issue mit
 #   Label 'uptime-alert' an (keine Duplikate — Folgefuehler kommentieren das
@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      HEALTH_URL: https://app.cybersarah-ki.com/api/health
+      HEALTH_URL: https://cybersarah-control-center-hmlc.onrender.com/api/health
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
       DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
@@ -104,14 +104,14 @@ jobs:
             printf 'Der automatische Uptime-Waechter hat **%s** als nicht erreichbar erkannt (HTTP-Status: `%s`, %s).\n\nManuelle Pruefung: Render-Dashboard, `render-diagnose.yml`-Workflow und die Health-URL im Browser.\n' \
               "$HEALTH_URL" "${{ steps.health.outputs.code }}" "$TS" > "$ALERT_DIR-body.md"
             printf '⚠️ Immer noch nicht erreichbar (HTTP `%s`, %s).\n' "${{ steps.health.outputs.code }}" "$TS" > "$ALERT_DIR-comment.md"
-            printf '🚨 **CyberSarah Produktiv-Ausfall**: app.cybersarah-ki.com nicht erreichbar (HTTP %s) — %s. Details im GitHub-Issue.\n' "${{ steps.health.outputs.code }}" "$TS" > "$ALERT_DIR-discord.txt"
+            printf '🚨 **CyberSarah Produktiv-Ausfall**: cybersarah-control-center-hmlc.onrender.com nicht erreichbar (HTTP %s) — %s. Details im GitHub-Issue.\n' "${{ steps.health.outputs.code }}" "$TS" > "$ALERT_DIR-discord.txt"
           fi
 
           OPEN=$(gh issue list --repo "$REPO" --label uptime-alert --state open --json number --jq '.[0].number')
           if [ -z "$OPEN" ]; then
             gh issue create \
               --repo "$REPO" \
-              --title "$(cat "$ALERT_DIR-title.txt" 2>/dev/null || echo '🚨 Produktiv-Ausfall: app.cybersarah-ki.com nicht erreichbar')" \
+              --title "$(cat "$ALERT_DIR-title.txt" 2>/dev/null || echo '🚨 Produktiv-Ausfall: cybersarah-control-center-hmlc.onrender.com nicht erreichbar')" \
               --label uptime-alert \
               --body-file "$ALERT_DIR-body.md"
             echo "Neues Alert-Issue angelegt."

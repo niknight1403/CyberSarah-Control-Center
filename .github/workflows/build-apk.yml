@@ -93,7 +93,7 @@ jobs:
         run: EXPO_USE_METRO_WORKSPACE_ROOT=1 npx expo export -p web --output-dir web-dist
         env:
           # Sprint 73: API-Basis-URL explizit zur Build-Zzeit einbrennen.
-          EXPO_PUBLIC_API_BASE_URL: https://app.cybersarah-ki.com
+          EXPO_PUBLIC_API_BASE_URL: https://cybersarah-control-center-hmlc.onrender.com
           # Sprint 107-Erweiterung: Variante "development" — Service-Diagnose,
           # Entwicklungs-Guidance und Theme-Lab sichtbar.
           EXPO_PUBLIC_APP_VARIANT: development
@@ -140,7 +140,7 @@ jobs:
       - name: Expo-Web-Export — Variante Admin (web-dist ueberschreiben)
         run: EXPO_USE_METRO_WORKSPACE_ROOT=1 npx expo export -p web --output-dir web-dist
         env:
-          EXPO_PUBLIC_API_BASE_URL: https://app.cybersarah-ki.com
+          EXPO_PUBLIC_API_BASE_URL: https://cybersarah-control-center-hmlc.onrender.com
           # Sprint 107-Erweiterung: Variante "admin" — Entwicklungsanzeigen
           # werden ueber lib/app-variant-logic.ts ausgeblendet.
           EXPO_PUBLIC_APP_VARIANT: admin
