@@ -64,9 +64,25 @@ describe("Live-Probe-Service", () => {
     resetLiveProbeCache();
   });
 
+  it("nutzt bei Resolver-Ausfall einen zweiten Dienst, aber nicht bei NXDOMAIN", async () => {
+    const { impl, calls } = fakeFetch([
+      { match: /dns-query\?name=send/, status: 503, body: {} },
+      { match: /dns\.google\/resolve\?name=send/, status: 200,
+        body: { Status: 0, Answer: [{ data: "v=spf1 include:amazonses.com ~all" }] } },
+      ...resendRoutes(),
+    ]);
+    const report = await collectLiveProbes({
+      env: { RESEND_API_KEY: "re_" + "a".repeat(20) }, fetchImpl: impl, domain: DOMAIN,
+    });
+    expect(calls.filter(url => url.includes("dns.google"))).toEqual([
+      "https://dns.google/resolve?name=send." + DOMAIN + "&type=TXT",
+    ]);
+    expect(report.results.find(r => r.name === "Resend-DNS-Records")?.detail).toContain("1/2");
+  });
+
   it.each([ [503, 0], [200, 2], [200, 5] ])("meldet DNS-Ausfall bei HTTP %i und DNS %i", async (status, code) => {
     const { impl } = fakeFetch([
-      { match: /dns-query/, status, body: { Status: code } },
+      { match: /dns-query|dns\.google/, status, body: { Status: code } },
       ...resendRoutes(),
     ]);
     const report = await collectLiveProbes({

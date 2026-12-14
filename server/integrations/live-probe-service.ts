@@ -107,7 +107,21 @@ async function resolveDns(
   fetchImpl: typeof fetch,
   timeoutMs: number,
 ): Promise<string[] | null> {
-  const endpoint = `${DOH_ENDPOINT}?name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`;
+  for (const resolver of [DOH_ENDPOINT, "https://dns.google/resolve"]) {
+    const values = await queryDns(resolver, name, type, fetchImpl, timeoutMs);
+    if (values !== null) return values;
+  }
+  return null;
+}
+
+async function queryDns(
+  resolver: string,
+  name: string,
+  type: string,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+): Promise<string[] | null> {
+  const endpoint = `${resolver}?name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`;
   const { status, body } = await fetchJson(
     endpoint,
     { headers: { accept: "application/dns-json" } },
