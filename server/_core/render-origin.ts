@@ -2,7 +2,7 @@
 // Preview hosts and other deployments must keep their own configuration.
 export const renderOrigin = "https://cybersarah-control-center-hmlc.onrender.com";
 
-export function configureRenderOrigin(env: NodeJS.ProcessEnv) {
+export function configureRenderOrigin(env: Record<string, string | undefined>) {
   if (env.RENDER_EXTERNAL_URL?.trim().replace(/\/+$/, "") !== renderOrigin) return;
   const legacy = "https://app.cybersarah-ki.com";
   const current = env.APP_BASE_URL?.trim().replace(/\/+$/, "");
