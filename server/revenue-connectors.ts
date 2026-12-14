@@ -1,3 +1,4 @@
+import { mailReplyTo } from "./mail-reply";
 /**
  * Optional revenue connectors. Read-only by default. External writes are never
  * implied by an admin dashboard visit; provider secrets stay server-side.
@@ -53,7 +54,7 @@ export function validateApprovedEmail(email:ApprovedEmail):void{
 export async function sendApprovedEmail(key:string,email:ApprovedEmail,http:Http=fetch){
   validateApprovedEmail(email);
   const result=await jsonRequest<unknown>(http,"https://api.resend.com/emails",key,"POST",{
-    from:email.from,to:[email.to],subject:email.subject,text:email.text,
+    from:email.from,reply_to:mailReplyTo,to:[email.to],subject:email.subject,text:email.text,
   },{"Idempotency-Key":email.idempotencyKey});
   return z.object({id:z.string().min(1)}).parse(result);
 }

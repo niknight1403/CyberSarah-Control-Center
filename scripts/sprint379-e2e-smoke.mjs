@@ -15,7 +15,7 @@
  * KEINE echten Zahlungen. KEINE Checkout-Session fuer echte Kunden.
  */
 
-const BASE = process.env.LIVE_API_BASE_URL || "https://app.cybersarah-ki.com";
+const BASE = process.env.LIVE_API_BASE_URL || "https://cybersarah-control-center-hmlc.onrender.com";
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";
 

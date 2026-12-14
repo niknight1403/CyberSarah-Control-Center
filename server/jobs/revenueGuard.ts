@@ -1,3 +1,4 @@
+import { mailReplyTo } from "../mail-reply";
 import "dotenv/config";
 import Stripe from "stripe";
 import { sql } from "drizzle-orm";
@@ -30,6 +31,7 @@ async function sendRecoveryEmail(invoice: StripeInvoice): Promise<void> {
     headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json", "Idempotency-Key": `stripe-dunning:${invoice.id}` },
     body: JSON.stringify({
       from: resendFrom,
+      reply_to: mailReplyTo,
       to: [email],
       subject: "Erinnerung: Deine offene Rechnung",
       text: [

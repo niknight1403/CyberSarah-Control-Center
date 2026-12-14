@@ -84,14 +84,30 @@ export function reviewCatalogProduct(
   if (!product.active) blockers.push("Produkt ist bei Stripe inaktiv");
   if (!product.defaultPriceId) blockers.push("Kein Standardpreis hinterlegt");
 
-  const ownPrices = prices.filter(price => price.isDefault || product.defaultPriceId !== null);
-  const defaultPrice = product.defaultPriceId
-    ? ownPrices.find(price => price.id === product.defaultPriceId)
-    : undefined;
+  const matchingPrices = product.defaultPriceId
+    ? prices.filter(price => price.id === product.defaultPriceId)
+    : [];
+  const defaultPrice = matchingPrices[0];
   if (product.defaultPriceId && !defaultPrice) {
     blockers.push("Standardpreis nicht im erfassten Preiskatalog");
-  } else if (defaultPrice && !defaultPrice.active) {
-    blockers.push("Standardpreis ist inaktiv");
+  }
+  if (matchingPrices.length > 1) {
+    blockers.push("Standardpreis-ID ist mehrfach im erfassten Preiskatalog vorhanden");
+  }
+  if (defaultPrice) {
+    if (!defaultPrice.active) blockers.push("Standardpreis ist inaktiv");
+    if (defaultPrice.amountMinor === null || !Number.isSafeInteger(defaultPrice.amountMinor) || defaultPrice.amountMinor < 0) {
+      blockers.push("Betrag des Standardpreises nicht eindeutig");
+    }
+    if (!/^[a-z]{3}$/i.test(defaultPrice.currency)) {
+      blockers.push("Waehrung des Standardpreises ungueltig");
+    }
+    if (defaultPrice.billing === "recurring" && (
+      !["day", "week", "month", "year"].includes(defaultPrice.interval ?? "") ||
+      defaultPrice.intervalCount === null || !Number.isSafeInteger(defaultPrice.intervalCount) || defaultPrice.intervalCount < 1
+    )) {
+      blockers.push("Abrechnungsintervall des Standardpreises ungueltig");
+    }
   }
 
   for (const issue of product.issues) {
@@ -217,7 +233,7 @@ export function filterCatalogProducts(
     if (filter.verdict && row.verdict !== filter.verdict) return false;
     if (filter.currency && row.defaultPrice?.currency !== filter.currency) return false;
     if (typeof filter.maxPriceMinor === "number") {
-      if (row.defaultPrice === null || row.defaultPrice.amountMinor === null) return false;
+      if (row.defaultPrice === null || row.defaultPrice.amountMinor === null || !Number.isSafeInteger(row.defaultPrice.amountMinor) || row.defaultPrice.amountMinor < 0) return false;
       if (row.defaultPrice.amountMinor > filter.maxPriceMinor) return false;
     }
     return matchesSearch(row, search);

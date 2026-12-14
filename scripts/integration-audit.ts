@@ -1,7 +1,7 @@
 /**
  * Sprint 196 — Integrations-Audit: E2E-Pruefskript fuer die Betriebs-Bruecken.
  *
- * Prueft gegen das LIVE-Backend (Default: https://app.cybersarah-ki.com):
+ * Prueft gegen das LIVE-Backend (Default: https://cybersarah-control-center-hmlc.onrender.com):
  *   1. ENV-Konfiguration (Telegram, Workspace, Database)
  *   2. Backend-Gesundheit (/api/ready, /api/metrics)
  *   3. 429-Simulation: Fallback-Entscheidung + Telegram-Meldungsbau (pure Logik)
@@ -46,7 +46,7 @@ const args = new Set(process.argv.slice(2));
 const urlArg = args.has("--url") ? process.argv[process.argv.indexOf("--url") + 1] : undefined;
 const envTarget = process.env.AUDIT_TARGET;
 const firstNonEmpty = [urlArg, envTarget].find((candidate) => typeof candidate === "string" && candidate.trim().length > 0);
-const baseUrl = (firstNonEmpty ?? "https://app.cybersarah-ki.com").replace(/\/+$/, "");
+const baseUrl = (firstNonEmpty ?? "https://cybersarah-control-center-hmlc.onrender.com").replace(/\/+$/, "");
 if (!/^https?:\/\//.test(baseUrl)) {
   console.error(`Ungueltiges Audit-Ziel "${baseUrl}" — es muss mit http(s):// beginnen.`);
   process.exit(1);

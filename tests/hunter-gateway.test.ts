@@ -19,6 +19,19 @@ describe("central free gateway", () => {
     await expect(hunterChat(hunterConfig(env), { model: "paid" }, fetcher)).resolves.toMatchObject({ choices: [{ message: { content: "OK" } }] });
     await expect(hunterChat(hunterConfig(env), {}, async () => Response.json({ choices: [{ message: { content: "OK" } }] }))).rejects.toThrow();
   });
+  it("shares the caller deadline without leaving a pending gateway request", async () => {
+    const budget = new AbortController();
+    const fetcher = vi.fn((_url: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new Error("gateway-private diagnostic")), { once: true });
+      }),
+    );
+    const call = hunterChat(hunterConfig(env), {}, fetcher, budget.signal);
+    budget.abort();
+    await expect(call).rejects.toThrow(/^LLM request timed out$/);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it("accepts only free manifest metadata and deduplicates reads", async () => {
     const config = hunterConfig({ ...env, FREE_ROUTE_HUNTER_API_KEY: "test-catalog-key" });
     const data = { schema_version: 1, policy: "STRICT_FREE_ONLY", live_verified: false, revision: "a".repeat(64),

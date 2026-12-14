@@ -1098,3 +1098,5 @@ export const roleChangeAudit = pgTable(
 );
 
 export type RoleChangeAuditRow = typeof roleChangeAudit.$inferSelect;
+
+export { creatorCommercialDrafts } from "./creator-commercial-drafts-schema";

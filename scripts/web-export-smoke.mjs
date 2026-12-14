@@ -3,7 +3,7 @@
  * 1. DOM-Mount in happy-dom: Expo-Web-Export (web-dist) mountet fehlerfrei.
  * 2. Echte Login-Screen-Pruefung: Verifiziert Render-Text und Login-Elemente in der DOM mit Polling/Retry.
  * 3. Echte Kern-Navigation-Pruefung: Verifiziert Navigation-Struktur und Tab-Routen.
- * 4. Live-App-Pruefung (https://app.cybersarah-ki.com): Verifiziert Live-Health, Live-HTML und tRPC-Gates mit klarer Diagnose bei transienten Netzwerkproblemen.
+ * 4. Live-App-Pruefung (https://cybersarah-control-center-hmlc.onrender.com): Verifiziert Live-Health, Live-HTML und tRPC-Gates mit klarer Diagnose bei transienten Netzwerkproblemen.
  *
  * Aufruf: node scripts/web-export-smoke.mjs [export-dir]
  */
@@ -201,7 +201,7 @@ if (errors.length) {
 await window.happyDOM.close();
 
 // --- 3. Live-App-Verifikation gegen Produktion ---
-const liveUrl = (process.env.LIVE_API_BASE_URL || "https://app.cybersarah-ki.com").replace(/\/$/, "");
+const liveUrl = (process.env.LIVE_API_BASE_URL || "https://cybersarah-control-center-hmlc.onrender.com").replace(/\/$/, "");
 let liveHealthOk = false;
 let liveHtmlOk = false;
 let liveTrpcOk = false;

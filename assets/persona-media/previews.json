@@ -1,0 +1,5 @@
+{
+  "mira": { "name": "Mira", "line1": "Zeig zuerst den Ton.", "line2": "Dann die Form. Dann die Tasse.", "color": "25b7f5", "description": "Miras KI-Porträt in blauem Studio. Ein kurzer Clip zeigt die drei Etappen eines Produktvideos: Material, Form und fertiges Stück." },
+  "jules": { "name": "Jules", "line1": "Ein Bild. Eine Frage.", "line2": "Drei Folien geben die Antwort.", "color": "f7af52", "description": "Jules’ KI-Porträt in warmen Tönen. Der Clip erklärt in Textform, wie aus einer Frage eine Bildserie wird." },
+  "nika": { "name": "Nika", "line1": "Was kostet die Reparatur?", "line2": "Erst prüfen. Dann entscheiden.", "color": "d187f6", "description": "Nikas KI-Porträt im violetten Studio. Der Clip zeigt eine FAQ vor einer Reparaturbeauftragung." }
+}

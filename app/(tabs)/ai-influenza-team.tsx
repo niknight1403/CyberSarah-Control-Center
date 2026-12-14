@@ -2,6 +2,9 @@ import {useMemo,useState} from "react";
 import {Linking,Pressable,ScrollView,StyleSheet,Text,View} from "react-native";
 import {ScreenContainer} from "@/components/screen-container";
 import { AutonomousDraftsCard } from "@/components/glass/autonomous-drafts";
+import { CreatorCapabilitiesCard } from "@/components/glass/creator-capabilities-card";
+import { CreatorGrowthFeedbackCard } from "@/components/glass/creator-growth-feedback-card";
+import { CreatorCommercialDraftsCard } from "@/components/glass/creator-commercial-drafts-card";
 import {GlassBackdrop} from "@/components/glass/glass-backdrop";
 import {GlassCard,GlowButton,StatusChip} from "@/components/glass/glass-primitives";
 import {NavDrawer,NavDrawerButton,useNavDrawer} from "@/components/responsive/nav-drawer";
@@ -184,7 +187,8 @@ export default function AiInfluenzaTeamScreen(){
 
           <GlassCard accent="cyan" style={s.card}>
             <Text style={s.sectionTitle}>Wen zuerst anrufen</Text>
-            <Text style={s.copy}>{priority.data?`${priority.data.summary.hot} heiß · ${priority.data.summary.warm} warm · ${priority.data.summary.kalt} kalt · erwartet ${formatEuroCents(priority.data.summary.expectedMonthlyCents)}/Monat`:"Priorisierung wird geladen …"}</Text>
+            <Text style={s.copy}>{priority.data?`${priority.data.summary.hot} heiß · ${priority.data.summary.warm} warm · ${priority.data.summary.kalt} kalt · modelliertes Paketpotenzial ${formatEuroCents(priority.data.summary.expectedMonthlyCents)}/Monat`:"Priorisierung wird geladen …"}</Text>
+            {priority.data?<Text style={s.notice}>Modellwert aus Lead-Priorität und Paketpreisen, ohne Abschlusswahrscheinlichkeit. Kein gebuchter Umsatz, keine Zahlungsbestätigung.</Text>:null}
             {(priority.data?.leads??[]).slice(0,3).map(lead=><View key={String(lead.id)} style={s.agent}>
               <Text style={s.agentName}>#{lead.rank} {lead.company||lead.email||"ohne Firma"} · {lead.band} ({lead.priorityScore})</Text>
               <Text style={s.line}>{lead.reason}</Text>
@@ -196,6 +200,9 @@ export default function AiInfluenzaTeamScreen(){
 
           {/* Content-Entwuerfe des Funnels: Freigabe bleibt beim Menschen. */}
           <AutonomousDraftsCard kinds={["content"]} accent="cyan" />
+          <CreatorCommercialDraftsCard />
+          <CreatorCapabilitiesCard />
+          <CreatorGrowthFeedbackCard />
 
           <GlassCard accent="magenta" style={s.card}>
             <Text style={s.sectionTitle}>Erstgespräche von der Verkaufsseite</Text>
@@ -257,6 +264,7 @@ export default function AiInfluenzaTeamScreen(){
           {activeView.id==="content"?<GlassCard accent="purple" style={s.card}>
             <Text style={s.sectionTitle}>Content Factory</Text>
             <Text style={s.copy}>Video-Pipeline: {media.data?.video.available?"verfügbar":"nicht verfügbar"} · Entwürfe werden erst nach Qualitätsprüfung veröffentlicht.</Text>
+            <GlowButton label="Studio: Creator Posting-Pack" accent="magenta" onPress={()=>router.push("/(tabs)/media-studio")}/>
             <Text style={s.notice}>Kein automatisches Publishing: Entwürfe laufen über die bestehenden Draft-/Freigabe-Gates.</Text>
           </GlassCard>:null}
 

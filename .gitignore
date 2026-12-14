@@ -36,8 +36,10 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
-.env*.local
+# Environment files stay local; only committed examples are allowed.
+.env
+.env.*
+!.env.example
 
 # Sensitive deployment credentials
 projektschlüssel.json

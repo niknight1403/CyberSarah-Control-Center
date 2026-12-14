@@ -26,6 +26,8 @@ import { secretsRouter } from "./secrets-router";
 import { wixRouter } from "./wix-router";
 import { integrationsRouter } from "./integrations-router";
 import { capabilityCatalogRouter } from "./capability-catalog-router";
+import { creatorCapabilitiesRouter } from "./creator-capabilities-router";
+import { creatorCommercialDraftsRouter } from "./creator-commercial-drafts-router";
 import { integrationHealthRouter } from "./integration-health-router";
 import { hubDraftsRouter } from "./hub-drafts-router";
 import { revenueDiscoveryRouter } from "./revenue-discovery-router";
@@ -54,6 +56,7 @@ import { revenueIntegrationsRouter } from "./revenue-integrations-router";
 import { growthNetworkRouter } from "./growth-network-router";
 import { facelessChannelRouter } from "./faceless-channel-router";
 import { aiInfluenzaTeamRouter } from "./ai-influenza-team-router";
+import { cxWorkforceRouter } from "./cx-workforce-router";
 import { publicProcedure, router } from "./_core/trpc";
 
 export const appRouter = router({
@@ -63,6 +66,8 @@ export const appRouter = router({
   revenue: revenueRouter,
   integrations: integrationsRouter,
   capabilityCatalog: capabilityCatalogRouter,
+  creatorCapabilities: creatorCapabilitiesRouter,
+  creatorCommercialDrafts: creatorCommercialDraftsRouter,
   integrationHealth: integrationHealthRouter,
   hubDrafts: hubDraftsRouter,
   revenueDiscovery: revenueDiscoveryRouter,
@@ -118,6 +123,7 @@ export const appRouter = router({
   revenueIntegrations: revenueIntegrationsRouter,
   facelessChannel: facelessChannelRouter,
   aiInfluenzaTeam: aiInfluenzaTeamRouter,
+  cxWorkforce: cxWorkforceRouter,
   auth: router({
     // Sicherheitsfix: niemals den rohen DB-Datensatz (inkl. passwordHash)
     // an den Client senden — nur die oeffentlichen Felder.

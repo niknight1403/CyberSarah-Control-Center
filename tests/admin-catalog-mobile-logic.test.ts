@@ -155,4 +155,27 @@ describe("Sprint 30 – Admin-Produktkatalog mobil filtern und freigeben", () =>
   it("normalisiert Suchtext fuer Umlaute und Leerraum", () => {
     expect(normalizeCatalogSearch("  Grüße  ÄÖÜ ")).toBe("grusse aou");
   });
+  it("blockiert unbekannte, negative und nicht ganzzahlige Standardpreise", () => {
+    for (const amountMinor of [null, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+      const review = reviewCatalogProduct(product({ id: "p" }), [price({ id: "price_default", amountMinor })], { catalogComplete: true });
+      expect(review.eligible).toBe(false);
+      expect(review.blockers).toContain("Betrag des Standardpreises nicht eindeutig");
+    }
+    expect(reviewCatalogProduct(product({ id: "p" }), [price({ id: "price_default", amountMinor: 0 })], { catalogComplete: true }).eligible).toBe(true);
+  });
+
+  it("blockiert doppelte Preisreferenzen und ungueltige Abrechnungsdaten", () => {
+    const p = product({ id: "p" });
+    const check = (prices: ReviewPriceInput[]) => reviewCatalogProduct(p, prices, { catalogComplete: true });
+    expect(check([price({ id: "price_default" }), price({ id: "price_default" })]).eligible).toBe(false);
+    expect(check([price({ id: "price_default", currency: "" })]).eligible).toBe(false);
+    expect(check([price({ id: "price_default", billing: "recurring", interval: "month", intervalCount: 0 })]).eligible).toBe(false);
+    expect(check([price({ id: "price_default", billing: "recurring", interval: "invalid", intervalCount: 1 })]).eligible).toBe(false);
+    expect(check([price({ id: "price_default", billing: "recurring", interval: "month", intervalCount: 1 })]).eligible).toBe(true);
+  });
+
+  it("behandelt ungueltige Preise nicht als guenstige Angebote", () => {
+    const result = filterCatalogProducts([product({ id: "p" })], [price({ id: "price_default", amountMinor: -1 })], { maxPriceMinor: 1000 }, { catalogComplete: true });
+    expect(result.rows).toEqual([]);
+  });
 });
