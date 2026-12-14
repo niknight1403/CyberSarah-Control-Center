@@ -57,8 +57,8 @@ describe("public acquisition entry", () => {
     const html = readFileSync("public/angebote.html", "utf8");
     const sitemap = readFileSync("public/sitemap.xml", "utf8");
     expect(mapUrlPathToWebFile("/angebote")).toBe("angebote.html");
-    expect(sitemap).toContain("<loc>https://app.cybersarah-ki.com/angebote</loc>");
-    expect(html).toContain('<link rel="canonical" href="https://app.cybersarah-ki.com/angebote">');
+    expect(sitemap).toContain("<loc>https://cybersarah-control-center-hmlc.onrender.com/angebote</loc>");
+    expect(html).toContain('<link rel="canonical" href="https://cybersarah-control-center-hmlc.onrender.com/angebote">');
     for (const route of ["/landing", "/ai-influenza", "/impressum", "/datenschutz", "/agb"]) {
       expect(html).toContain(`href="${route}"`);
     }

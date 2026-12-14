@@ -15,7 +15,7 @@ jobs:
       GROQ_KEY: ${{ secrets.AI_GROQ_API_KEY || secrets.GROQ_API_KEY }}
       GEMINI_KEY: ${{ secrets.AI_GEMINI_API_KEY || secrets.GEMINI_API_KEY }}
       OPENROUTER_KEY: ${{ secrets.AI_OPENROUTER_API_KEY || secrets.OPENROUTER_API_KEY }}
-      OPENROUTER_REFERER: https://app.cybersarah-ki.com
+      OPENROUTER_REFERER: https://cybersarah-control-center-hmlc.onrender.com
     steps:
       - name: Run provider requests without exposing credentials
         shell: bash
@@ -78,7 +78,7 @@ jobs:
           # GROQ_MODEL_CANDIDATES.
           test_provider "Groq" "https://api.groq.com/openai/v1/chat/completions" "qwen/qwen3.8-27b" "$GROQ_KEY"
           test_provider "Gemini" "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions" "gemini-flash-latest" "$GEMINI_KEY"
-          test_provider "OpenRouter" "https://openrouter.ai/api/v1/chat/completions" "openrouter/free" "$OPENROUTER_KEY" "HTTP-Referer: ${OPENROUTER_REFERER:-https://app.cybersarah-ki.com}"
+          test_provider "OpenRouter" "https://openrouter.ai/api/v1/chat/completions" "openrouter/free" "$OPENROUTER_KEY" "HTTP-Referer: ${OPENROUTER_REFERER:-https://cybersarah-control-center-hmlc.onrender.com}"
           echo "---"
           echo "Erreichbar: $ok | Key abgelehnt: $auth_failures | Zeitweise nicht verfuegbar: $degraded"
           if [ "$auth_failures" -gt 0 ]; then

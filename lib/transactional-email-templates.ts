@@ -22,7 +22,7 @@ export type EmailDraft = {
 };
 
 /** Quelle, die als Opt-in-Nachweis in der Mail mitlaeuft. */
-export const INTRO_REQUEST_OPT_IN_SOURCE = "https://app.cybersarah-ki.com/ai-influenza#erstgespraech";
+export const INTRO_REQUEST_OPT_IN_SOURCE = "https://cybersarah-control-center-hmlc.onrender.com/ai-influenza#erstgespraech";
 
 function clean(value: string | null | undefined, fallback = ""): string {
   return (value ?? "").replace(/\s+/g, " ").trim() || fallback;

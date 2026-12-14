@@ -12,6 +12,6 @@ jobs:
     steps:
       - name: Render-Dienst warm halten
         run: |
-          CODE=$(curl -s -o /tmp/ka.json -w "%{http_code}" --max-time 120 "https://app.cybersarah-ki.com/api/ready" || echo 000)
+          CODE=$(curl -s -o /tmp/ka.json -w "%{http_code}" --max-time 120 "https://cybersarah-control-center-hmlc.onrender.com/api/ready" || echo 000)
           echo "Keep-Alive HTTP=$CODE $(head -c 120 /tmp/ka.json 2>/dev/null)"
           test "$CODE" = "200" || exit 1

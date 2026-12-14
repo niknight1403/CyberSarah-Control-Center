@@ -7,7 +7,7 @@ import * as ReactNative from "react-native";
 const bundleId = "com.cybersarah.controlcenter";
 const timestamp = bundleId.split(".").pop()?.replace(/^t/, "") ?? "";
 const schemeFromBundleId = `manus${timestamp}`;
-export const DEFAULT_API_BASE_URL = "https://app.cybersarah-ki.com";
+export const DEFAULT_API_BASE_URL = "https://cybersarah-control-center-hmlc.onrender.com";
 
 const env = {
   portal: process.env.EXPO_PUBLIC_OAUTH_PORTAL_URL ?? "",

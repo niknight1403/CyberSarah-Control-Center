@@ -46,7 +46,7 @@ async function notifyIntroRequest(input: {
   parsed: Extract<ReturnType<typeof parseAiInfluenzaIntroRequest>, { ok: true }>;
   receivedAt: string;
 }): Promise<Record<string, { status: string; detail: string; configured: boolean }>> {
-  const baseUrl = (process.env.APP_BASE_URL || "https://app.cybersarah-ki.com").replace(/\/+$/, "");
+  const baseUrl = (process.env.APP_BASE_URL || "https://cybersarah-control-center-hmlc.onrender.com").replace(/\/+$/, "");
   const adminAddress = resolveAdminNotifyAddress(process.env as Record<string, string | undefined>);
   const summary: Record<string, { status: string; detail: string; configured: boolean }> = {};
 

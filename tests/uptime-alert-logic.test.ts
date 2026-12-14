@@ -96,12 +96,12 @@ describe("uptime-alert-logic: Issue-Texte", () => {
 
   it("waehlt bei Suspension einen eigenen, handlungsleitenden Titel", () => {
     expect(buildAlertTitle(suspended)).toContain("suspendiert");
-    expect(buildAlertTitle(gateway)).toBe("🚨 Produktiv-Ausfall: app.cybersarah-ki.com nicht erreichbar");
+    expect(buildAlertTitle(gateway)).toBe("🚨 Produktiv-Ausfall: cybersarah-control-center-hmlc.onrender.com nicht erreichbar");
   });
 
   it("nennt im Suspensions-Issue ausdruecklich den einzigen wirksamen Schritt", () => {
     const body = buildAlertIssueBody({
-      healthUrl: "https://app.cybersarah-ki.com/api/health",
+      healthUrl: "https://cybersarah-control-center-hmlc.onrender.com/api/health",
       classification: suspended,
       timestamp: "2026-11-28 04:20 UTC",
     });

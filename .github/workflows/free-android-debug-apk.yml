@@ -37,7 +37,7 @@ jobs:
       - name: Export app for Android wrapper
         env:
           EXPO_USE_METRO_WORKSPACE_ROOT: '1'
-          EXPO_PUBLIC_API_BASE_URL: https://app.cybersarah-ki.com
+          EXPO_PUBLIC_API_BASE_URL: https://cybersarah-control-center-hmlc.onrender.com
           EXPO_PUBLIC_APP_VARIANT: development
         run: npx expo export -p web --output-dir web-dist
       - name: Verify exported app

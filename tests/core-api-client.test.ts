@@ -70,7 +70,7 @@ describe("core api client", () => {
     await expect(apiCall<{ ok: boolean }>("/api/ping")).resolves.toEqual({ ok: true });
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("https://app.cybersarah-ki.com/api/ping");
+    expect(url).toBe("https://cybersarah-control-center-hmlc.onrender.com/api/ping");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer session-token-42");
     expect((init.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
     expect(init.credentials).toBe("include");
@@ -172,7 +172,7 @@ describe("core api client", () => {
 
     await expect(establishSession("token-xyz")).resolves.toBe(true);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("https://app.cybersarah-ki.com/api/auth/session");
+    expect(url).toBe("https://cybersarah-control-center-hmlc.onrender.com/api/auth/session");
     expect(init.method).toBe("POST");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer token-xyz");
 

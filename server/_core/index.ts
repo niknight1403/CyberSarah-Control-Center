@@ -1,5 +1,6 @@
 import { resolveDeploymentInfo } from "../../lib/deployment-info";
 import "dotenv/config";
+import "./render-origin";
 import express, { type NextFunction, type Request, type Response } from "express";
 import compression from "compression";
 import { existsSync } from "node:fs";

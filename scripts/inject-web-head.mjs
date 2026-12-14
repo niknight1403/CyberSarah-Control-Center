@@ -14,7 +14,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
 
 const MARKER = "<!-- cs-web-head -->";
-const BASE_URL = "https://app.cybersarah-ki.com";
+const BASE_URL = "https://cybersarah-control-center-hmlc.onrender.com";
 const TITLE = "CyberSarah Control Center — KI-Agenten für Umsatz und Reichweite";
 const DESCRIPTION =
   "CyberSarah Control Center: KI-Agenten bauen, betreiben und überwachen Apps und Umsatz-Automatisierungen. Live-Kennzahlen, Freigaben für alles, was nach außen geht.";

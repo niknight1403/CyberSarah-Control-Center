@@ -25,7 +25,7 @@ import { AI_INFLUENZA_PACKAGES, type AiInfluenzaPackageId } from "./ai-influenza
 /** Weiterverwendet aus der Lead-Pipeline: ein Knoten je Unternehmensdomain. */
 export { aiInfluenzaLeadNodeKey as aiInfluenzaIntroLeadNodeKey };
 
-export const AI_INFLUENZA_INTRO_SOURCE_URL = "https://app.cybersarah-ki.com/ai-influenza";
+export const AI_INFLUENZA_INTRO_SOURCE_URL = "https://cybersarah-control-center-hmlc.onrender.com/ai-influenza";
 
 export const AI_INFLUENZA_INTRO_PACKAGE_CHOICES = ["starter", "growth", "business", "elite", "unsure"] as const;
 export type AiInfluenzaIntroPackageChoice = (typeof AI_INFLUENZA_INTRO_PACKAGE_CHOICES)[number];

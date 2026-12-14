@@ -1,7 +1,7 @@
 name: Render Resume
 
 # Setzt einen von Render suspendierten Service wieder in Betrieb.
-# Anlass: Issue #340 — app.cybersarah-ki.com lieferte ab 2026-11-26 19:11 UTC
+# Anlass: Issue #340 — cybersarah-control-center-hmlc.onrender.com lieferte ab 2026-11-26 19:11 UTC
 # HTTP 503 mit "This service has been suspended by its owner".
 # Das Skript ist bewusst nur lesend/resumierend: kein Deploy, keine Env-Aenderung.
 # Unterscheidet zwei Faelle (Sprint 96): eine Suspendierung durch den Nutzer wird
@@ -21,7 +21,7 @@ on:
       health_url:
         description: "Health-URL fuer die Verifikation"
         required: false
-        default: "https://app.cybersarah-ki.com/api/health"
+        default: "https://cybersarah-control-center-hmlc.onrender.com/api/health"
 
 permissions:
   contents: read
@@ -42,7 +42,7 @@ jobs:
 
           key = os.environ["RENDER_API_KEY"]
           sid = os.environ.get("SERVICE_ID", "").strip() or "srv-dahjgllg1s2s73bf9u4g"
-          health_url = os.environ.get("HEALTH_URL", "").strip() or "https://app.cybersarah-ki.com/api/health"
+          health_url = os.environ.get("HEALTH_URL", "").strip() or "https://cybersarah-control-center-hmlc.onrender.com/api/health"
 
           def api(path, method="GET"):
               req = urllib.request.Request(

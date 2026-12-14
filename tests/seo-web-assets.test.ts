@@ -21,7 +21,7 @@ const metaContent = (source: string, property: string): string | null => {
 
 describe("Web-Vorschau (Open Graph, Twitter, Icons)", () => {
   it("verweist beim og:image auf die ausgelieferte Datei", () => {
-    expect(metaContent(HEAD, "og:image")).toBe("https://app.cybersarah-ki.com/og-image.png");
+    expect(metaContent(HEAD, "og:image")).toBe("https://cybersarah-control-center-hmlc.onrender.com/og-image.png");
     expect(existsSync("public/og-image.png")).toBe(true);
   });
 
@@ -32,7 +32,7 @@ describe("Web-Vorschau (Open Graph, Twitter, Icons)", () => {
   });
 
   it("zeigt das og:image auch bei Twitter mit Alternativtext", () => {
-    expect(metaContent(HEAD, "twitter:image")).toBe("https://app.cybersarah-ki.com/og-image.png");
+    expect(metaContent(HEAD, "twitter:image")).toBe("https://cybersarah-control-center-hmlc.onrender.com/og-image.png");
     expect(metaContent(HEAD, "twitter:image:alt")).toContain("CyberSarah Control Center");
   });
 
@@ -49,7 +49,7 @@ describe("Web-Vorschau (Open Graph, Twitter, Icons)", () => {
 
   it("beschreibt die Anwendung als strukturierte Daten", () => {
     expect(HEAD).toContain('"@type": "SoftwareApplication"');
-    expect(HEAD).toContain("https://app.cybersarah-ki.com/");
+    expect(HEAD).toContain("https://cybersarah-control-center-hmlc.onrender.com/");
   });
 
   it("laesst Suchmaschinen indexieren", () => {
@@ -61,7 +61,7 @@ describe("Web-Vorschau (Open Graph, Twitter, Icons)", () => {
 describe("Crawler-Dateien", () => {
   it("robots.txt nennt die Sitemap und sperrt die API", () => {
     const robots = readFileSync("public/robots.txt", "utf8");
-    expect(robots).toContain("Sitemap: https://app.cybersarah-ki.com/sitemap.xml");
+    expect(robots).toContain("Sitemap: https://cybersarah-control-center-hmlc.onrender.com/sitemap.xml");
     expect(robots).toContain("Disallow: /api/");
     expect(robots).toContain("Allow: /");
   });
@@ -81,7 +81,7 @@ describe("Crawler-Dateien", () => {
     const sitemap = readFileSync("public/sitemap.xml", "utf8");
     expect(sitemap.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
     expect(sitemap).toContain("<urlset");
-    expect(sitemap).toContain("<loc>https://app.cybersarah-ki.com/</loc>");
+    expect(sitemap).toContain("<loc>https://cybersarah-control-center-hmlc.onrender.com/</loc>");
     expect(sitemap.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/)).not.toBeNull();
   });
 
@@ -89,11 +89,11 @@ describe("Crawler-Dateien", () => {
     const sitemap = readFileSync("public/sitemap.xml", "utf8");
     const urls = sitemap.split("<url>").slice(1);
     expect(urls.map((entry) => entry.match(/<loc>(.*?)<\/loc>/)?.[1]).sort()).toEqual([
-      "https://app.cybersarah-ki.com/",
-      "https://app.cybersarah-ki.com/ai-influenza",
-      "https://app.cybersarah-ki.com/angebote",
-      "https://app.cybersarah-ki.com/content-plan-cafe",
-      "https://app.cybersarah-ki.com/landing",
+      "https://cybersarah-control-center-hmlc.onrender.com/",
+      "https://cybersarah-control-center-hmlc.onrender.com/ai-influenza",
+      "https://cybersarah-control-center-hmlc.onrender.com/angebote",
+      "https://cybersarah-control-center-hmlc.onrender.com/content-plan-cafe",
+      "https://cybersarah-control-center-hmlc.onrender.com/landing",
     ]);
     for (const entry of urls) {
       expect(entry).toContain("<loc>");

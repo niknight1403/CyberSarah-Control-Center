@@ -60,18 +60,18 @@ describe("planStripeCatalogEntry", () => {
 describe("planDigistore24CatalogEntry", () => {
   it("nutzt die Feldnamen der Digistore24-API in snake_case", () => {
     const plan = planDigistore24CatalogEntry("growth", {
-      salespageUrl: "https://app.cybersarah-ki.com/ai-influenza",
-      thankyouUrl: "https://app.cybersarah-ki.com/danke",
-      imageUrl: "https://app.cybersarah-ki.com/og.png",
+      salespageUrl: "https://cybersarah-control-center-hmlc.onrender.com/ai-influenza",
+      thankyouUrl: "https://cybersarah-control-center-hmlc.onrender.com/danke",
+      imageUrl: "https://cybersarah-control-center-hmlc.onrender.com/og.png",
       apiKeyConfigured: true,
     });
     const product = plan.steps[0].payload.data as Record<string, unknown>;
     expect(plan.steps[0].method).toBe("createProduct");
     expect(product.name_intern).toBe("ai-influenza-growth");
     expect(product.name_de).toBe("AI Influenza Team Growth");
-    expect(product.salespage_url).toBe("https://app.cybersarah-ki.com/ai-influenza");
-    expect(product.thankyou_url).toBe("https://app.cybersarah-ki.com/danke");
-    expect(product.image_url).toBe("https://app.cybersarah-ki.com/og.png");
+    expect(product.salespage_url).toBe("https://cybersarah-control-center-hmlc.onrender.com/ai-influenza");
+    expect(product.thankyou_url).toBe("https://cybersarah-control-center-hmlc.onrender.com/danke");
+    expect(product.image_url).toBe("https://cybersarah-control-center-hmlc.onrender.com/og.png");
     expect(plan.blockers).toEqual([]);
   });
 
@@ -165,8 +165,8 @@ describe("planSalesCatalog", () => {
 describe("resolveDigistore24Urls", () => {
   it("zeigt ohne Konfiguration auf die eigenen Seiten", () => {
     const urls = resolveDigistore24Urls({});
-    expect(urls.salespageUrl).toBe("https://app.cybersarah-ki.com/ai-influenza");
-    expect(urls.thankyouUrl).toBe("https://app.cybersarah-ki.com/ai-influenza-danke");
+    expect(urls.salespageUrl).toBe("https://cybersarah-control-center-hmlc.onrender.com/ai-influenza");
+    expect(urls.thankyouUrl).toBe("https://cybersarah-control-center-hmlc.onrender.com/ai-influenza-danke");
   });
 
   it("nimmt APP_BASE_URL und schneidet Schraegstriche ab", () => {
@@ -178,7 +178,7 @@ describe("resolveDigistore24Urls", () => {
   it("laesst sich einzeln ueberschreiben", () => {
     const urls = resolveDigistore24Urls({ DIGISTORE24_SALES_URL: "https://d24.example.com/p" });
     expect(urls.salespageUrl).toBe("https://d24.example.com/p");
-    expect(urls.thankyouUrl).toBe("https://app.cybersarah-ki.com/ai-influenza-danke");
+    expect(urls.thankyouUrl).toBe("https://cybersarah-control-center-hmlc.onrender.com/ai-influenza-danke");
   });
 
   it("macht ohne Schluessel nur noch den Schluessel zum Blocker", () => {
