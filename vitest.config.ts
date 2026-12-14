@@ -62,7 +62,8 @@ export default defineConfig({
     // Sprint 187 (Performance): Worker ueber Testdateien hinweg wiederverwenden
     // (~5 s Ersparnis bei 144 Dateien) und ein Fallback-Timeout von 3 Minuten,
     // damit langsame CI-Runner nicht an der 5-s-Vorgabe scheitern.
-    isolate: false,
+    // Database module mocks must not leak between CX/GxP and other test files.
+    isolate: true,
     testTimeout: 180_000,
     include: ["tests/**/*.test.{ts,tsx}", "tests/*.test.{ts,tsx}"],
     watch: false,

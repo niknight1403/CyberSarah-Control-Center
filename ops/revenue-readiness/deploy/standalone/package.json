@@ -1,0 +1,12 @@
+{
+  "name": "cybersarah-revenue-readiness",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node ops/revenue-readiness/start.mjs"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
+  }
+}

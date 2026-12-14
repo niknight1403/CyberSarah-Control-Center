@@ -7,10 +7,10 @@ export const CYBERSARAH_ASSET_PACK = {
   version: 1,
   navigation: [
     { route: "dashboard", label: "Start", icon: "house.fill" },
-    { route: "revenue-os", label: "Automatik", icon: "chart.bar.fill" },
+    { route: "revenue-os", label: "Umsatz", icon: "chart.bar.fill" },
     { route: "media-studio", label: "Studio", icon: "video.fill" },
     { route: "agent", label: "Agenten", icon: "sparkles" },
-    { route: "account", label: "Mehr", icon: "person.crop.circle" },
+    { route: "account", label: "Konto", icon: "person.crop.circle" },
   ],
   spacing: { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 },
   radii: { small: 10, card: 16, sheet: 24 },

@@ -117,15 +117,16 @@ export async function probeLocalProviders(): Promise<{ provider: RouterProviderI
     targets.map(async (target) => {
       const startedAt = Date.now();
       try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 4_000);
         const response = await fetch(`${target.baseUrl}/models`, {
-          signal: controller.signal,
+          signal: AbortSignal.timeout(4_000),
           headers: target.apiKey ? { Authorization: `Bearer ${target.apiKey}` } : undefined,
         });
-        clearTimeout(timer);
         const reachable = response.ok;
-        recordRouterOutcome(target.provider, { kind: "success", latencyMs: Date.now() - startedAt }, Date.now());
+        await response.body?.cancel().catch(() => undefined);
+        recordRouterOutcome(target.provider, reachable
+          ? { kind: "success", latencyMs: Date.now() - startedAt }
+          : { kind: "failure", retryable: response.status === 429 || response.status >= 500, rateLimited: response.status === 429 },
+          Date.now());
         return { provider: target.provider, reachable };
       } catch {
         recordRouterOutcome(target.provider, { kind: "failure", retryable: true, rateLimited: false }, Date.now());

@@ -93,7 +93,7 @@ export function resolveManagedModelCandidates(
   if (override) return [override];
   switch (source) {
     case "local-ollama": {
-      const preferred = env.AI_OLLAMA_MODEL?.trim();
+      const preferred = env.AI_OLLAMA_MODEL?.trim() || env.OLLAMA_MODEL?.trim();
       const defaults = [pickQwenForTask("chat", QWEN_LADDER) ?? "qwen2.5:1.5b", ...QWEN_LADDER];
       return [...new Set([preferred, ...defaults].filter((value): value is string => Boolean(value)))];
     }
@@ -132,7 +132,7 @@ export function resolveManagedModel(
   }
 
   if (source === "local-ollama") {
-    return env.AI_OLLAMA_MODEL?.trim() || (pickQwenForTask("chat", QWEN_LADDER) ?? "qwen2.5:1.5b");
+    return env.AI_OLLAMA_MODEL?.trim() || env.OLLAMA_MODEL?.trim() || (pickQwenForTask("chat", QWEN_LADDER) ?? "qwen2.5:1.5b");
   }
 
   if (source === "local-lmstudio") {

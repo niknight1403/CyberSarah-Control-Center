@@ -26,7 +26,6 @@ import { NavDrawer, NavDrawerButton, useNavDrawer } from "@/components/responsiv
 /** Sprint 156 — exportiert, damit der DTO-Typ dokumentiert bleibt. */
 export type DashboardData = {
   revenue: { status: string; totalBalanceEur?: number; revenueLast24hEur?: number; activeSubscriptions?: number };
-  trading: { status: string; tickers: { symbol: string; priceUsd: number; changePercent: number }[]; error?: string };
   analytics:
     | { status: "ok"; activeUsers: number; sessions: number; conversions: number }
     | { status: "not-configured"; modules: string[] };
@@ -341,10 +340,6 @@ export default function BusinessDashboardScreen() {
   }, [backupExport]);
 
   const revenue = data?.revenue;
-  const trading = data?.trading;
-  const cryptoLine = (trading?.tickers ?? [])
-    .map((ticker) => `${ticker.symbol.replace("USDT", "")} ${ticker.priceUsd.toLocaleString("de-DE", { maximumFractionDigits: 0 })}$`)
-    .join(" · ");
 
   const channels = data?.content?.channels ?? [];
   const aiServices = data?.aiServices?.services ?? [];
@@ -401,13 +396,6 @@ export default function BusinessDashboardScreen() {
                   ? ((data.revenue as { error?: string }).error ?? "Stripe ist verbunden, aber der Revenue-Lesezugriff ist eingeschränkt.")
                   : "Stripe-Live-Key im Server hinterlegen für Live-Einnahmen."
             }
-          />
-
-          <Tile
-            title="Trading (Binance)"
-            tone={trading?.status === "ok" ? "ok" : "warn"}
-            value={trading?.status === "ok" ? cryptoLine || "—" : "Nicht verfügbar"}
-            detail={trading?.status === "ok" ? "BTC · ETH · SOL — Echtzeit, 24h-Vergleich" : trading?.error ?? "Kurse konnten nicht geladen werden."}
           />
 
           <Tile

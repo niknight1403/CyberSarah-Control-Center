@@ -9,6 +9,7 @@
  */
 import {
   canAdvanceAiInfluenzaStep,
+  maySetPaidWithoutStripe,
   nextAiInfluenzaStep,
   type AiInfluenzaMode,
   type AiInfluenzaWorkflowStep,
@@ -61,7 +62,7 @@ export function planAiInfluenzaAutopilot(args: {
     }
     // A real order must wait for verified Stripe evidence before entering "paid".
     // This mirrors the service guard and avoids repeatedly attempting an invalid transition.
-    if (next === "paid" && !order.testOnly) {
+    if (!maySetPaidWithoutStripe(order.testOnly, next)) {
       waiting += 1;
       plans.push({
         decision: "wait", jobId: order.jobId, orderId: order.orderId, from: order.step, to: next,

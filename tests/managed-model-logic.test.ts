@@ -99,3 +99,13 @@ describe("resolveManagedModel (Sprint 194 — Custom-Route)", () => {
     expect(resolveManagedModel(undefined, "custom", { OPENAI_MODEL: "fallback-model" })).toBe("fallback-model");
   });
 });
+
+
+describe("legacy Ollama model environment", () => {
+  it("uses the legacy override without disabling the local fallback fleet", () => {
+    const candidates = resolveManagedModelCandidates("local-ollama", { OLLAMA_MODEL: "legacy-model" });
+    expect(candidates[0]).toBe("legacy-model");
+    expect(candidates).toContain("qwen2.5:1.5b");
+    expect(new Set(candidates).size).toBe(candidates.length);
+  });
+});

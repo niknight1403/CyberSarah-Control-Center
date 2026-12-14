@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readMigrationFiles } from "drizzle-orm/migrator";
+import { verifyJournalHighWater } from "../lib/migration-runner-logic.mjs";
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -34,13 +34,13 @@ async function bootstrapPublicJournalIfVerified(){
   const count=Number((await pool.query("select count(*)::int as count from public.__drizzle_migrations")).rows[0]?.count??0);
   if(count>0) return {baseline:true,bootstrapped:false};
 
-  const journal=JSON.parse(await readFile(new URL("../drizzle/meta/_journal.json",import.meta.url),"utf8"));
-  const latest=journal.entries?.at(-1);
-  if(!latest?.tag||!latest?.when) throw new Error("Drizzle-Journal enthält keinen letzten Migrationseintrag.");
-  const sql=await readFile(new URL("../drizzle/"+latest.tag+".sql",import.meta.url),"utf8");
-  const hash=createHash("sha256").update(sql).digest("hex");
-  await pool.query("insert into public.__drizzle_migrations(hash,created_at) values($1,$2)",[hash,Number(latest.when)]);
-  console.log("[db-migrate] Bestehende, vorab verifizierte Produktion auf public-Migrationsjournal gebootstrapped: "+latest.tag+".");
+  // The old schema preflight covers only known repairs, not the latest migration.
+  // Never synthesize an applied marker from the current source checkout.
+  const legacy=await pool.query("select hash, created_at from drizzle.__drizzle_migrations order by created_at asc");
+  const migrations=readMigrationFiles({migrationsFolder:"drizzle"});
+  const verified=verifyJournalHighWater(migrations,legacy.rows);
+  await pool.query("insert into public.__drizzle_migrations(hash,created_at) select $1,$2 where not exists (select 1 from public.__drizzle_migrations)",[verified.hash,verified.created_at]);
+  console.log("[db-migrate] Public-Journal aus verifiziertem historischem High-Water-Mark initialisiert.");
   return {baseline:true,bootstrapped:true};
 }
 

@@ -6,6 +6,7 @@ import { GlassBackdrop } from "@/components/glass/glass-backdrop";
 import { GlassCard, StatusChip } from "@/components/glass/glass-primitives";
 import { NavDrawer, NavDrawerButton, useNavDrawer } from "@/components/responsive/nav-drawer";
 import { ScreenContainer } from "@/components/screen-container";
+import { trpc } from "@/lib/trpc";
 import { useDecisionLog } from "@/hooks/use-decision-log";
 import {
   DECISION_DISCLAIMER,
@@ -42,6 +43,14 @@ export default function DecisionsScreen() {
   const today = useMemo(() => isoDayFromTimestamp(snapshotAt), [snapshotAt]);
   const openItems = useMemo(() => state.items.filter((item) => item.status === "open"), [state.items]);
   const dueItems = useMemo(() => findDueForReview(state.items, () => snapshotAt), [state.items, snapshotAt]);
+  // OS v5 Etappe 3 — Decision Center (DB): Governor-Entscheidungen mit
+  // ROI/Confidence + Timeline; Knowledge Explorer (Best Hooks, Funnels, Prompts).
+  const [knowledgeQuery, setKnowledgeQuery] = useState("");
+  const timelineQuery = trpc.decisionKnowledge.timeline.useQuery(undefined, { retry: false, refetchInterval: 60_000 });
+  const knowledgeSearchQuery = trpc.decisionKnowledge.knowledge.useQuery(
+    { limit: 50, query: knowledgeQuery.trim() || undefined },
+    { retry: false, refetchInterval: 60_000 },
+  );
 
   const handlePrompt = () => {
     const trimmed = prompt.trim();
@@ -77,6 +86,64 @@ export default function DecisionsScreen() {
 
           {state.storeNote && <Text style={styles.noteText}>• {state.storeNote}</Text>}
           {state.saveError && <Text style={styles.errorNote}>• Speichern fehlgeschlagen: {state.saveError}</Text>}
+
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Decision Center · Governor-Timeline</Text>
+            <StatusChip label={timelineQuery.data ? `${timelineQuery.data.length} Einträge` : timelineQuery.isLoading ? "lädt" : "DB"} accent="purple" />
+          </View>
+          <GlassCard accent="purple" style={styles.card}>
+            <Text style={styles.cardTitle}>Governor-Entscheidungen (ROI / Confidence)</Text>
+            {timelineQuery.isLoading ? (
+              <Text style={styles.body}>Lade Timeline …</Text>
+            ) : timelineQuery.isError ? (
+              <Text style={styles.body}>Decision Center nicht verfügbar (Datenbank nicht konfiguriert) — das lokale Journal oben bleibt nutzbar.</Text>
+            ) : !timelineQuery.data || timelineQuery.data.length === 0 ? (
+              <Text style={styles.body}>Noch keine Governor-Entscheidungen. Neue Missionen erzeugen hier den ersten Eintrag.</Text>
+            ) : (
+              timelineQuery.data.slice(-8).reverse().map((entry) => (
+                <View key={entry.id} style={styles.focusRow}>
+                  <View style={styles.focusHeader}>
+                    <Text style={styles.focusTitle} numberOfLines={2}>{entry.title}</Text>
+                  </View>
+                  <Text style={styles.focusObservation}>
+                    {entry.agentKey} · Confidence {Number(entry.confidence ?? 0).toFixed(2)} · {entry.roiLabel} · {entry.status}
+                  </Text>
+                </View>
+              ))
+            )}
+          </GlassCard>
+
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Knowledge Explorer</Text>
+            <StatusChip label={knowledgeSearchQuery.data ? `${knowledgeSearchQuery.data.length} Treffer` : "Suche"} accent="blue" />
+          </View>
+          <GlassCard accent="blue" style={styles.card}>
+            <Text style={styles.cardTitle}>Best Hooks · Funnels · Prompts</Text>
+            <TextInput
+              accessibilityLabel="Wissen durchsuchen"
+              placeholder="z. B. Hook, Funnel, Prompt …"
+              placeholderTextColor={glassSurface.textMuted}
+              style={styles.input}
+              value={knowledgeQuery}
+              onChangeText={setKnowledgeQuery}
+            />
+            {knowledgeSearchQuery.isLoading ? (
+              <Text style={styles.body}>Durchsuche Wissen …</Text>
+            ) : knowledgeSearchQuery.isError ? (
+              <Text style={styles.body}>Knowledge Explorer nicht verfügbar (Datenbank nicht konfiguriert).</Text>
+            ) : !knowledgeSearchQuery.data || knowledgeSearchQuery.data.length === 0 ? (
+              <Text style={styles.body}>Keine Treffer — leere Suche zeigt die neuesten Einträge.</Text>
+            ) : (
+              knowledgeSearchQuery.data.slice(0, 8).map((item) => (
+                <View key={item.id} style={styles.focusRow}>
+                  <Text style={styles.focusTitle} numberOfLines={2}>{item.title}</Text>
+                  <Text style={styles.focusObservation}>
+                    {item.kind} · Confidence {Number(item.confidence ?? 0).toFixed(2)} · {String(item.content ?? "").slice(0, 140)}
+                  </Text>
+                </View>
+              ))
+            )}
+          </GlassCard>
 
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Offene Entscheidungen · {today}</Text>

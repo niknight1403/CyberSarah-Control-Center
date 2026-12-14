@@ -63,6 +63,7 @@ export function providerCircuitSnapshot(_now = Date.now()): ProviderCircuit[] {
   return [...circuits.values()].sort((a, b) => a.source.localeCompare(b.source));
 }
 
-export function resetProviderCircuits(): void {
-  circuits.clear();
+export function resetProviderCircuits(source?: string): void {
+  if (source === undefined) circuits.clear();
+  else circuits.delete(source);
 }

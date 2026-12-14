@@ -4,7 +4,7 @@
  */
 export type DrawerRoute =
   | "/dashboard" | "/business" | "/media-studio" | "/account" | "/chat"
-  | "/revenue-os" | "/micro-trading" | "/loop-engineering" | "/focus"
+  | "/conversations" | "/revenue-os" | "/micro-trading" | "/loop-engineering" | "/focus"
   | "/ideas" | "/decisions" | "/superagent" | "/designer" | "/plugins"
   | "/meetings" | "/cyber-terminal" | "/agent" | "/preview" | "/quality"
   | "/" | "/memory" | "/data" | "/settings" | "/ai-influenza-team" | "/cyber-dashboard"
@@ -31,12 +31,13 @@ export const DRAWER_ITEMS: readonly DrawerItem[] = [
   { route: "/dashboard", title: "Übersicht", icon: "house.fill", group: "overview", keywords: ["status", "gesundheit", "betrieb", "startseite"] },
   { route: "/media-studio", title: "Media Studio", icon: "video.fill", group: "growth", keywords: ["videos", "reels", "content", "film", "kampagnen"] },
   { route: "/ai-influenza-team", title: "AI Influenza Team", icon: "sparkles", group: "growth", keywords: ["influencer", "social", "creator", "content", "marketing"] },
-  { route: "/revenue-os", title: "Revenue OS", icon: "chart.bar.fill", group: "revenue", keywords: ["umsatz", "stripe", "monetarisierung", "abonnements"] },
+  { route: "/revenue-os", title: "Umsatz (Revenue OS)", icon: "chart.bar.fill", group: "revenue", keywords: ["umsatz", "stripe", "monetarisierung", "abonnements"] },
   { route: "/business", title: "Business & Kunden", icon: "chart.bar.fill", group: "revenue", keywords: ["crm", "analyse", "kunden", "leads", "statistik"] },
   { route: "/micro-trading", title: "Micro Trading", icon: "chart.bar.fill", group: "system", keywords: ["handel", "markt", "trading"] },
   { route: "/chat", title: "KI-Chat", icon: "message.fill", group: "agent", keywords: ["ki", "assistent", "prompt", "fragen"] },
   { route: "/superagent", title: "Superagent & Workflows", icon: "wand.and.stars", group: "agent", keywords: ["autopilot", "orchestrierung", "workflow"] },
   { route: "/agent", title: "Agenten & Automatisierung", icon: "wand.and.stars", group: "agent", keywords: ["programmierung", "automation", "entwicklung"] },
+  { route: "/conversations", title: "Agent Conversations", icon: "message.fill", group: "agent", keywords: ["gespraeche", "chat", "graph", "governor", "agenten"] },
   { route: "/loop-engineering", title: "Loop Engineering", icon: "gearshape.fill", group: "agent", keywords: ["loops", "verbesserung", "autonomie"] },
   { route: "/focus", title: "Fokus & Rückblick", icon: "hourglass", group: "agent", keywords: ["prioritäten", "prioritaeten", "aufgaben"] },
   { route: "/ideas", title: "Ideen-Inbox", icon: "sparkles", group: "agent", keywords: ["ideen", "entwurf"] },

@@ -10,7 +10,7 @@ describe("mobile header resolution", () => {
   it("shows correct headings for nested and deep-linked screens", () => {
     expect(resolveMobileHeader("/quality/build/42").title).toBe("Qualität");
     expect(resolveMobileHeader("/chat/session-99").title).toBe("Chat");
-    expect(resolveMobileHeader("/revenue-os/campaigns").title).toBe("Revenue OS");
+    expect(resolveMobileHeader("/revenue-os/campaigns").title).toBe("Umsatz");
     expect(resolveMobileHeader("/")).toEqual(MOBILE_HEADER_ROUTES["/"]);
   });
 

@@ -1,0 +1,19 @@
+# Revenue readiness: separate contract test
+
+The isolated workflow proves SQL schema compatibility and effective permissions on a fresh PostgreSQL 16 database. Migrations are generated from the repository's four original Drizzle schema files. It does not read a backup, call Stripe or an LLM, consume production secrets, or satisfy the production release gate. PostgreSQL is bound to the ephemeral runner's loopback interface only.
+
+The sidecar listens on loopback. Missing/wrong X-Revenue-Internal-Key on /api/internal/revenue-readiness, /api/healthz and /api/hara/overview → 401; authenticated status returns 200 with {"status":"ready","mode":"read_only","tables":8} only after eight real schema probes. HARA overview returns a bounded projection from the database, never customer rows. The legacy scan path responds 403 without a key and 405 with a key; it has no mutation handler. PostgreSQL TLS is verified and the dedicated role is required.
+
+## Production prerequisites
+
+1. On the confirmed DB host, run the SQL bootstrap as database owner for the existing Revenue database only, with REVENUE_RO_PASSWORD read from a protected environment (generate with openssl rand -hex 32). This changes only the dedicated role; do not revoke PUBLIC privileges indiscriminately. The bootstrap fails if inherited privileges violate its contract. Do not expose port 5432.
+2. Run `node ops/revenue-readiness/start.mjs` as a dedicated service identity on CyberSarah-pro. Load REVENUE_OS_DATABASE_URL (with role revenue_os_ro and the TLS hostname, no URL query flags) and REVENUE_OS_API_KEY from a protected environment file, mode 0600. Set REVENUE_DB_CA_FILE for a private CA; the DSN hostname must match the server certificate. Generate a dedicated key with openssl rand -hex 32. Do not pass keys as command-line arguments, change existing clients' credentials, or enable public PostgreSQL.
+3. Publish only these paths under an exact HTTPS proxy prefix, such as /revenue-api, forwarding to 127.0.0.1:18742. Do not route other paths, log the credential header, or forward the token to another host. Test proxy configuration before reload and verify negative and positive auth results.
+4. Only after the production endpoint is verified, pipe the owner-approved live URL and key to the repository secrets without logging them: `printf '%s' "$REVENUE_OS_API_BASE_URL" | gh secret set REVENUE_OS_API_BASE_URL --repo niknight1403/CyberSarah-Control-Center && printf '%s' "$REVENUE_OS_API_KEY" | gh secret set REVENUE_OS_API_KEY --repo niknight1403/CyberSarah-Control-Center`. The updated probe must be present in the workflow ref; rerunning an older commit won't use the new implementation. The release gate still checks live Stripe and LLM access and never consumes the CI container.
+
+## Installing this bundle
+
+- Requires Node.js 22, access to the existing Revenue database and an existing HTTPS reverse proxy. Copy this bundle to /opt/cybersarah-revenue-readiness; run npm ci --omit=dev --ignore-scripts as the operator. Adapt the Node executable path in the unit if needed.
+- Ensure the dedicated OS user/group cybersarah-readiness exist. Install the sample unit in /etc/systemd/system and set /etc/cybersarah-revenue-readiness.env (0600, root-owned). Configure the TLS CA file readable by the service user if required. After applying the database bootstrap and checking prerequisites, start it with: sudo systemctl daemon-reload && sudo systemctl enable --now cybersarah-revenue-readiness.service
+- Use the exact nginx locations only on the TLS host that can reach this listener. Test the proxy config and both auth outcomes before uploading GitHub Secrets. Example secret-free syntax in this README uses only already-exported values.
+- The package does not publish port 5432, push to main, set secrets automatically, or imply a green production release. The bridge implements the readiness routes only; it is not a wholesale replacement for application Revenue APIs.

@@ -251,8 +251,8 @@ async function callOpenAICompatibleProvider(provider: Exclude<ProviderId, "manag
     signal: AbortSignal.timeout(60_000),
   });
   if (!response.ok) {
-    const detail = (await response.text()).slice(0, 400);
-    throw new Error(`${provider} antwortet mit ${response.status}${detail ? `: ${detail}` : ""}`);
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error(`${provider} antwortet mit ${response.status}`);
   }
   return { content: extractContent(await response.json()), model: config.model };
 }
@@ -266,7 +266,10 @@ async function callAnthropic(messages: ChatMessage[], requestedModel?: string) {
     body: JSON.stringify({ model: requestedModel ?? getEnv("AI_ANTHROPIC_MODEL") ?? "claude-3-5-haiku-latest", max_tokens: 1_800, temperature: 0.2, system: SYSTEM_PROMPT, messages }),
     signal: AbortSignal.timeout(60_000),
   });
-  if (!response.ok) throw new Error(`anthropic antwortet mit ${response.status}: ${(await response.text()).slice(0, 400)}`);
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error(`anthropic antwortet mit ${response.status}`);
+  }
   const payload = await response.json() as { content?: { type?: string; text?: string }[]; model?: string };
   const content = payload.content?.filter((part) => part.type === "text").map((part) => part.text ?? "").join("\n").trim();
   if (!content) throw new Error("anthropic hat keine Textantwort zurückgegeben.");
@@ -735,8 +738,8 @@ async function callProviderWithTools(
     signal: AbortSignal.timeout(60_000),
   });
   if (!response.ok) {
-    const detail = (await response.text()).slice(0, 400);
-    throw new Error(`${provider} antwortet mit ${response.status}${detail ? `: ${detail}` : ""}`);
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error(`${provider} antwortet mit ${response.status}`);
   }
   return (await response.json()) as InvokeResult;
 }

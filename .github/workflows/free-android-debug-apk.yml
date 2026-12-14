@@ -28,6 +28,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle*
+            android/gradle/wrapper/gradle-wrapper.properties
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
       - name: Seed CSS interop cache
@@ -50,7 +54,18 @@ jobs:
         run: |
           chmod +x android/gradlew
           cd android
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/cybersarah-gradle.log; then
+              exit 0
+            fi
+            if ! grep -Eq 'Received status code 429 from server|Received status code 503 from server' /tmp/cybersarah-gradle.log || [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "::warning::Dependency registry temporarily rate limited/unavailable; retry $attempt/2"
+            sleep "$((attempt * 30))"
+          done
+          exit 1
       - name: Validate APK exists
         run: test -s android/app/build/outputs/apk/debug/app-debug.apk
       - name: Upload installable debug APK
