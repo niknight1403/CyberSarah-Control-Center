@@ -1,10 +1,10 @@
 /** Read-only GitHub-Actions-Check. Nie Secret-Werte, URLs oder Fehlerdetails ausgeben. */
 import { readFileSync } from 'node:fs';
+import { inspectRevenueSchema } from './revenue-readiness-schema.mjs';
 import { verifyRevenueSchemaBridge } from './revenue-readiness-bridge.mjs';
 
 const contract = JSON.parse(readFileSync(new URL('../modules/revenue-os/artifacts/api-server/src/lib/readiness-contract.json', import.meta.url), 'utf8'));
 const requiredTables = Object.keys(contract.queries);
-const routeQueries = Object.values(contract.queries);
 
 function tunnelConnectionString(url) {
   try {
