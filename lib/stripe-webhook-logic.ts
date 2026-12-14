@@ -13,6 +13,7 @@ export const SUBSCRIPTION_EVENT_TYPES = [
   "customer.subscription.created",
   "customer.subscription.updated",
   "customer.subscription.deleted",
+  "invoice.paid",
   "invoice.payment_succeeded",
   "invoice.payment_failed",
 ] as const;
@@ -152,6 +153,11 @@ export function mapStripeEventToEffect(
     default:
       return { kind: "ignore" };
   }
+}
+
+/** Both Stripe invoice-success variants use the same idempotent invoice sync. */
+export function isSuccessfulInvoicePaymentEvent(type: string): boolean {
+  return type === "invoice.paid" || type === "invoice.payment_succeeded";
 }
 
 /** Welche Events der Handler verarbeiten muss (Sortierung fuer Doku/Tests). */

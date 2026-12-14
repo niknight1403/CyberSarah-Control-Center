@@ -394,7 +394,14 @@ async function resolveLocalManagedEndpoint(budget?: AbortSignal): Promise<Manage
 const managedEndpoints = new Map<string, ManagedLlmEndpoint>();
 const managedPool = new Map<string, KeyPoolEntry>();
 
-const maskKeyLabel = (apiKey: string): string => `…${apiKey.slice(-4)}`;
+const maskKeyLabel = (): string => "[REDACTED]";
+
+// Upstream errors can echo credentials, URLs or request payloads. Keep only a
+// locally generated classification and the numeric status in outward errors.
+function safeHttpAttempt(source: string, status: number, raw: string): LlmEndpointAttempt {
+  const authLike = isAuthLikeAttempt({ source, httpStatus: status, message: raw });
+  return { source, httpStatus: status, message: authLike ? "invalid_api_key or quota" : `HTTP ${status}` };
+}
 
 /** Sprint 115: naechste Quelle in der Kette (fuer Failover-Protokollierung). */
 const nextSource = (ordered: { source: string }[], current: string): string | undefined => {
@@ -405,24 +412,34 @@ const nextSource = (ordered: { source: string }[], current: string): string | un
 /** Kandidaten-Kette aufloesen und Pool-Zustaende synchronisieren/auffrischen. */
 const resolveManagedCandidates = (): ManagedLlmEndpoint[] => {
   const endpoints = resolveManagedLlmEndpoints(managedLlmEnv());
-  if (endpoints.length === 0) {
-    throw new Error(MANAGED_LLM_NO_KEY_MESSAGE);
-  }
   const nowMs = Date.now();
-  for (const endpoint of endpoints) {
-    if (!managedEndpoints.has(endpoint.source)) {
-      managedEndpoints.set(endpoint.source, endpoint);
+  const configuredSources = new Set(endpoints.map((endpoint) => endpoint.source));
+  for (const source of managedEndpoints.keys()) {
+    if (!configuredSources.has(source as ManagedLlmEndpoint["source"])) {
+      managedEndpoints.delete(source);
+      managedPool.delete(source);
+      resetProviderCircuits(source);
     }
+  }
+  for (const endpoint of endpoints) {
+    const previous = managedEndpoints.get(endpoint.source);
+    const changed = previous !== undefined && (previous.apiKey !== endpoint.apiKey || previous.url !== endpoint.url);
+    if (changed) {
+      managedPool.delete(endpoint.source);
+      resetProviderCircuits(endpoint.source);
+    }
+    managedEndpoints.set(endpoint.source, endpoint);
     const existing = managedPool.get(endpoint.source);
     const entry = existing
       ? recordKeyObservation(existing, { nowMs })
       : createKeyPoolEntry({
           id: endpoint.source,
           provider: "managed",
-          label: maskKeyLabel(endpoint.apiKey),
+          label: maskKeyLabel(),
         });
     managedPool.set(endpoint.source, refreshKeyPool([entry], nowMs)[0]);
   }
+  if (endpoints.length === 0) throw new Error(MANAGED_LLM_NO_KEY_MESSAGE);
   return endpoints;
 };
 
@@ -840,6 +857,7 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
   // Sprint 153: Sind ALLE Versuche an Auth-/Guthaben-Problemen gescheitert,
   // ersetzt die Diagnose den kryptischen Roh-Fehler durch eine klare
   // Handlungsanweisung (gueltigen API-Key hinterlegen).
+  if (candidates.length === 0 && attempts.length === 0) throw new Error(MANAGED_LLM_NO_KEY_MESSAGE);
   const diagnostics = diagnoseLlmPoolFailure(attempts);
   // Sprint 196: Alle Routen fehlgeschlagen → kritische Telegram-Meldung (dedupliziert).
   void notifyTelegram(

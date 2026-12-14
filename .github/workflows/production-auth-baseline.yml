@@ -1,0 +1,75 @@
+name: Production auth and readiness baseline
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/production-auth-baseline.yml'
+      - 'server/_core/llm.ts'
+      - 'server/development-chat.ts'
+      - 'server/model-router.ts'
+      - 'scripts/llm-live-acceptance.ts'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        run: [1, 2]
+    steps:
+      - name: Require unprivileged user
+        run: test "$(id -u)" -ne 0
+      - name: Read-only production readiness and authenticated tRPC
+        env:
+          LIVE_API_BASE_URL: ${{ secrets.RENDER_PUBLIC_URL || 'https://cybersarah-control-center-hmlc.onrender.com' }}
+          ADMIN_EMAIL: niko.oeben@gmail.com
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: |
+          node --input-type=module <<'JS'
+          let stage = 'CONFIG';
+          try {
+            const base = new URL(process.env.LIVE_API_BASE_URL);
+            if (base.protocol !== 'https:' || base.username || base.password ||
+                !process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD) throw new Error();
+            const call = async (path, options = {}) => {
+              const res = await fetch(new URL(path, base), {
+                ...options, redirect: 'error', signal: AbortSignal.timeout(30000),
+              });
+              return { status: res.status, data: await res.json() };
+            };
+            const assert = ok => { if (!ok) throw new Error(); };
+            stage = 'READINESS';
+            const ready = await call('/api/ready');
+            assert(ready.status === 200 && ready.data.ok === true && ready.data.checks?.database === true);
+            console.log('PRODUCTION_READINESS: PASS');
+            stage = 'UNAUTHENTICATED';
+            const unauth = await call('/api/trpc/metering.overview');
+            assert([401,403].includes(unauth.status) && ['UNAUTHORIZED','FORBIDDEN'].includes(unauth.data.error?.json?.data?.code));
+            console.log('PRODUCTION_UNAUTHENTICATED: PASS');
+            stage = 'LOGIN';
+            const login = await call('/api/trpc/account.login', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ json: { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD } }),
+            });
+            const identity = login.data.result?.data?.json;
+            assert(login.status === 200 && identity?.user?.role === 'admin' && typeof identity.sessionToken === 'string' && identity.sessionToken.length > 0);
+            const headers = { Authorization: 'Bearer ' + identity.sessionToken };
+            console.log('PRODUCTION_LOGIN: PASS');
+            stage = 'ADMIN_IDENTITY';
+            const me = await call('/api/trpc/account.me?input=%7B%22json%22%3Anull%7D', { headers });
+            assert(me.status === 200 && me.data.result?.data?.json?.role === 'admin');
+            console.log('PRODUCTION_ADMIN_IDENTITY: PASS');
+            stage = 'METERING';
+            const meter = await call('/api/trpc/metering.overview', { headers });
+            assert(meter.status === 200 && Array.isArray(meter.data.result?.data?.json?.providers));
+            console.log('PRODUCTION_METERING: PASS');
+            console.log('PRODUCTION_AUTH_BASELINE: PASS');
+          } catch {
+            console.error('PRODUCTION_AUTH_BASELINE: FAIL stage=' + stage);
+            process.exitCode = 1;
+          }
+          JS

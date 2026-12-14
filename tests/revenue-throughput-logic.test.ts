@@ -73,3 +73,12 @@ describe("revenue throughput supervisor",()=>{
     expect(out.priorities[0]?.detail).not.toContain("optionaler Kanal");
   });
 });
+
+
+describe("configured Digistore24 channel",()=>{
+  it("requires its IPN when the channel API is configured",()=>{
+    const out=buildRevenueThroughputSnapshot({...base,digistoreIpnConfigured:false,digistoreApiConfigured:true});
+    expect(out.status).toBe("repair");
+    expect(out.blockers).toContain("Digistore24-IPN nicht konfiguriert");
+  });
+});

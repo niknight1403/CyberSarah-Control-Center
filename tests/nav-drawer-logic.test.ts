@@ -25,7 +25,7 @@ describe("unified five-area navigation", () => {
 
   it("finds exact and nested routes", () => {
     expect(resolveActiveDrawerItem("/account")?.title).toBe("Konto & Einstellungen");
-    expect(resolveActiveDrawerItem("/revenue-os")?.title).toBe("Revenue OS");
+    expect(resolveActiveDrawerItem("/revenue-os")?.title).toBe("Umsatz (Revenue OS)");
     expect(resolveActiveDrawerItem("/chat/session-1")?.title).toBe("KI-Chat");
     expect(resolveActiveDrawerItem("/media-studio")?.title).toBe("Media Studio");
     expect(resolveActiveDrawerItem("/quality/build")?.route).toBe("/quality");

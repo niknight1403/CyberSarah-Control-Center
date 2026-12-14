@@ -13,7 +13,7 @@
  */
 import { readFile } from "node:fs/promises";
 import pg from "pg";
-import { deployPgPoolConfig } from "../lib/render-deploy-logic.mjs";
+import { deployPgPoolConfig, validateDatabaseUrl } from "../lib/render-deploy-logic.mjs";
 import {
   evaluatePreflight,
   isOwnershipError,
@@ -22,11 +22,12 @@ import {
 } from "../lib/schema-preflight-logic.mjs";
 
 const { Pool } = pg;
-const url = (process.env.DATABASE_URL ?? "").trim();
-if (!/^postgres(?:ql)?:\/\//i.test(url)) {
-  console.error("[schema-preflight] DATABASE_URL fehlt oder ist kein PostgreSQL-URL.");
+const dbCheck = validateDatabaseUrl(process.env.DATABASE_URL ?? "");
+if (!dbCheck.ok) {
+  console.error("[schema-preflight] DATABASE_URL ungueltig: " + dbCheck.reason);
   process.exit(2);
 }
+const url = dbCheck.url;
 
 const required = [
   "revenue_jobs",
@@ -129,12 +130,28 @@ try {
   const dedupeKeyPresent = draftQueueExists
     ? (await loadColumns(pool, "draftQueue")).has("dedupeKey")
     : false;
+  // A same-named non-unique or invalid index is not a deduplication guarantee.
+  const indexEvidence = draftQueueExists ? await pool.query(
+    `select i.indisunique and i.indisvalid and i.indisready and i.indpred is null
+       and i.indexprs is null and i.indnkeyatts = 1 and i.indnatts = 1
+       and a.attname = 'dedupeKey' as valid
+     from pg_index i join pg_class idx on idx.oid=i.indexrelid
+     join pg_class t on t.oid=i.indrelid
+     join pg_attribute a on a.attrelid=t.oid and a.attnum=i.indkey[0]
+     where t.relnamespace='public'::regnamespace and t.relname='draftQueue'
+       and idx.relname='draftQueue_dedupe_idx'`
+  ) : null;
   const verdict = evaluatePreflight({
     requiredTables: required,
     presentTables,
     draftQueueExists,
     dedupeKeyPresent,
   });
+
+  if (draftQueueExists && indexEvidence?.rows[0]?.valid !== true) {
+    verdict.ok = false;
+    verdict.reasons.push("draftQueue_dedupe_idx ist kein gueltiger eindeutiger Dedupe-Index.");
+  }
 
   const summary = `Rolle ${currentRole}: ${applied.length} Anweisung(en) ausgefuehrt, ${skipped.length} uebersprungen, ${blocked.length} durch fehlende Eigentuemer-Rechte blockiert.`;
   if (blocked.length > 0) {

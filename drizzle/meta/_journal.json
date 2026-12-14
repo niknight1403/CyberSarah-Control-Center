@@ -295,6 +295,20 @@
       "when": 1795553000000,
       "tag": "0041_creator_commercial_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1795554000000,
+      "tag": "0042_cybersarah_os_v5_unified",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1795555000000,
+      "tag": "0043_gxp_audit_ledger",
+      "breakpoints": true
     }
   ]
 }

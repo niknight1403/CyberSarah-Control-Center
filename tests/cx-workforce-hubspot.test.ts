@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getCxHubspotSnapshot } from "@/server/cx-workforce-hubspot";
+import { describeHubspotEnv, resolveHubspotToken } from "@/server/integrations/hubspot";
 
 afterEach(() => vi.unstubAllGlobals());
 
