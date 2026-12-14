@@ -263,6 +263,7 @@ export default function AiInfluenzaTeamScreen(){
           {activeView.id==="content"?<GlassCard accent="purple" style={s.card}>
             <Text style={s.sectionTitle}>Content Factory</Text>
             <Text style={s.copy}>Video-Pipeline: {media.data?.video.available?"verfügbar":"nicht verfügbar"} · Entwürfe werden erst nach Qualitätsprüfung veröffentlicht.</Text>
+            <GlowButton label="Studio: Creator Posting-Pack" accent="magenta" onPress={()=>router.push("/(tabs)/media-studio")}/>
             <Text style={s.notice}>Kein automatisches Publishing: Entwürfe laufen über die bestehenden Draft-/Freigabe-Gates.</Text>
           </GlassCard>:null}
 

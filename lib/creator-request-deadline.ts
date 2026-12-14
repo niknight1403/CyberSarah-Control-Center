@@ -10,13 +10,13 @@ const reads = new Set([
   "controlCenterAutopilot.growthOverview", "controlCenterAutopilot.growthRuntimeStatus",
   "revenueOsV2.throughput", "revenueOsV2.overview", "growthNetwork.b2bOverview",
   "growthNetwork.influencerLearning", "growthNetwork.learningLoopStatus",
-  "creatorCommercialDrafts.list", "creatorCapabilities.list", "growthNetwork.creatorFeedback",
+  "creatorCommercialDrafts.list", "creatorCapabilities.list", "growthNetwork.creatorFeedback", "publishing.studioPlan",
 ]);
 const writes = new Set([
   "draftEngine.runNow", "draftEngine.decide", "controlCenterAutopilot.runNow",
   "controlCenterAutopilot.growthRunNow", "creatorCommercialDrafts.generate", "creatorCommercialDrafts.transition",
   "creatorCapabilities.activate", "creatorCapabilities.rollback", "creatorCapabilities.execute",
-  "growthNetwork.paperFunnelPreview",
+  "growthNetwork.paperFunnelPreview", "publishing.studioSchedule",
 ]);
 
 export function creatorDeadlineMs(path: string, type: string): number | undefined {

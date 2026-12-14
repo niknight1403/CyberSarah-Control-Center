@@ -1,0 +1,35 @@
+{
+  "mira": {
+    "provenance": "original-ai-portrait",
+    "delivery": "preview-only",
+    "photoSha256": "43f728b1b14343058c9016550c20cfe6e91ffc262190a2ea684e376b51f85da1",
+    "duration": 7,
+    "bytes": 121268,
+    "sha256": "8c80bae93570c651eae1e85e3142efdb2662ad654fe070ff370468311dc8c899",
+    "photoBundleHash": "f6ab1366fd0d5188a4943ecf3b628e30",
+    "photoBytes": 48524,
+    "videoBundleHash": "d84df8cc7306713c6f4be9a1d9d391e9"
+  },
+  "jules": {
+    "provenance": "original-ai-portrait",
+    "delivery": "preview-only",
+    "photoSha256": "d776bdfaed50f9ca7cbd8fee6311e24770de977741efdfff2fd70dd80614aca6",
+    "duration": 7,
+    "bytes": 140924,
+    "sha256": "9c31b2266c7b86fb84ae701f16725fadd81045d4d0f66a47e780031f1ce603f9",
+    "photoBundleHash": "21cb13897889e13a45861780cfc6c119",
+    "photoBytes": 59280,
+    "videoBundleHash": "16b8f677c5e75e3eba9317dec2d7c124"
+  },
+  "nika": {
+    "provenance": "original-ai-portrait",
+    "delivery": "preview-only",
+    "photoSha256": "e3d5e941bc279e89d27d802a67408cfe58b3f7d8eb8db4aed75bba0f9251d313",
+    "duration": 7,
+    "bytes": 129753,
+    "sha256": "4b07219df7e0dfa33f55eefe69f45dcb75d599588c2a8bd4d4adb0d8ce29e9b4",
+    "photoBundleHash": "4dfeb76b9d4be5594914a4d6283e45ca",
+    "photoBytes": 54468,
+    "videoBundleHash": "94769dd6eb3d63e3be645815b7970ea7"
+  }
+}
