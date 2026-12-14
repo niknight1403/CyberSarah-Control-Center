@@ -51,6 +51,7 @@ export function guestDisplayName(email: string): string {
 }
 
 export type CheckoutSessionLike = {
+  payment_status?: string | null;
   metadata?: Record<string, string | null | undefined> | null;
   customer_details?: { email?: string | null } | null;
   customer_email?: string | null;
@@ -65,6 +66,7 @@ export type CheckoutSessionLike = {
  * bestehende Konto-Weg).
  */
 export function readGuestPurchase(session: CheckoutSessionLike): GuestPurchase | null {
+  if (session.payment_status !== "paid") return null;
   const metadata = session.metadata ?? {};
   const isGuest = metadata.guest === "1" || metadata.guest === "true";
   const email =

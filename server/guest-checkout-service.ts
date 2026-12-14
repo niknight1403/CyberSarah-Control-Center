@@ -68,7 +68,8 @@ export async function provisionGuestAccountAfterPurchase(
 
   // Konto erneut lesen: erst jetzt gibt es eine ID fuer die Stripe-Zuordnung.
   const account = existing ?? (await db.getUserByEmail(purchase.email));
-  if (account && purchase.customerId && !account.stripeCustomerId) {
+  if (!account || account.openId !== openId) throw new Error("Gastkonto konnte nicht bestätigt werden.");
+  if (purchase.customerId && !account.stripeCustomerId) {
     await db.setStripeCustomerId(account.id, purchase.customerId);
   }
 
@@ -111,14 +112,12 @@ export async function provisionGuestAccountAfterPurchase(
   }));
 
   const detail = outcome.status === "rejected" ? outcome.reason : outcome.status;
-  console.log(
-    `[guest-checkout] Konto ${createdAccount ? "angelegt" : "gefunden"} für ${purchase.email} · Login-Mail ${outcome.status}${outcome.status === "rejected" ? ` (${detail})` : ""}`,
-  );
+  console.log(`[guest-checkout] Konto ${createdAccount ? "angelegt" : "gefunden"} · Login-Mail ${outcome.status}`);
 
   return {
     handled: true,
     openId,
-    userId: account?.id ?? null,
+    userId: account.id,
     createdAccount,
     mail: { status: outcome.status, detail },
   };

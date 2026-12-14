@@ -379,19 +379,10 @@ async function bookCheckoutEvent(event: Stripe.Event): Promise<void> {
   // Gast-Kauf zuerst: ohne Konto gaebe es fuer die Buchung keinen Empfaenger.
   // Die Zuordnung laeuft ueber die von Stripe erhobene Adresse; danach traegt
   // die Session die openId, und die Freischaltung findet ihr Konto.
-  let guestOpenId: string | null = null;
-  let guestUserId: number | null = null;
-  try {
-    const guest = await provisionGuestAccountAfterPurchase(session as never);
-    if (guest.handled) {
-      guestOpenId = guest.openId;
-      guestUserId = guest.userId;
-    }
-  } catch (error) {
-    console.error(
-      `[Stripe] Gast-Konto zu ${session.id ?? "ohne ID"} fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
+  // Keep failed provisioning retryable through the webhook ledger.
+  const guest = await provisionGuestAccountAfterPurchase(session);
+  const guestOpenId = guest.handled ? guest.openId : null;
+  const guestUserId = guest.handled ? guest.userId : null;
 
   const rawUserId = Number(session.client_reference_id ?? session.metadata?.cyberSarahUserId);
   const userId = Number.isSafeInteger(rawUserId) && rawUserId > 0 ? rawUserId : guestUserId ?? Number.NaN;
