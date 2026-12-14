@@ -23,14 +23,14 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
           echo "== /api/ready =="
-          curl -s --max-time 90 "https://app.cybersarah-ki.com/api/ready" | head -c 300; echo
+          curl -s --max-time 90 "https://cybersarah-control-center-hmlc.onrender.com/api/ready" | head -c 300; echo
           echo "== Admin-Zeile in der VM-DB =="
           psql "$DATABASE_URL" -tA -c "SELECT email, role FROM users WHERE lower(email)='niko.oeben@gmail.com';" 2>&1 | head -3
           echo "== Login-Smoke (falsches Passwort erwartet) =="
           CODE=$(curl -s -o /tmp/login.json -w "%{http_code}" --max-time 90 -X POST \
             -H "Content-Type: application/json" \
             -d '{"0":{"json":{"email":"niko.oeben@gmail.com","password":"definitiv-falsches-passwort"}}}' \
-            "https://app.cybersarah-ki.com/api/trpc/account.login?batch=1")
+            "https://cybersarah-control-center-hmlc.onrender.com/api/trpc/account.login?batch=1")
           echo "HTTP=$CODE"
           head -c 400 /tmp/login.json; echo
           echo "== Draft-Queue (Autonome Entwuerfe) =="
@@ -59,4 +59,4 @@ jobs:
           node -e "const fs=require('fs');const d=JSON.parse(fs.readFileSync('/tmp/authscan.json','utf8'));if(d.success!==true&&d.background!==true)process.exit(1)"
           rm -f /tmp/authscan.json
           echo "== App-Wurzel (static web) =="
-          curl -s -o /dev/null -w "HTTP=%{http_code} type=%{content_type}\n" --max-time 60 "https://app.cybersarah-ki.com/"
+          curl -s -o /dev/null -w "HTTP=%{http_code} type=%{content_type}\n" --max-time 60 "https://cybersarah-control-center-hmlc.onrender.com/"

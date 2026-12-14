@@ -19,7 +19,7 @@ jobs:
         run: |
           sleep 30
           for i in $(seq 1 8); do
-            CODE=$(curl -s -o /tmp/dbg.json -w "%{http_code}" --max-time 60 -H "Authorization: Bearer $METRICS_TOKEN" "https://app.cybersarah-ki.com/api/db-debug?cb=$RANDOM")
+            CODE=$(curl -s -o /tmp/dbg.json -w "%{http_code}" --max-time 60 -H "Authorization: Bearer $METRICS_TOKEN" "https://cybersarah-control-center-hmlc.onrender.com/api/db-debug?cb=$RANDOM")
             echo "Versuch $i: HTTP=$CODE"
             if [ "$CODE" = "200" ] || [ "$CODE" = "502" ]; then
               cat /tmp/dbg.json | python3 -m json.tool 2>/dev/null || cat /tmp/dbg.json

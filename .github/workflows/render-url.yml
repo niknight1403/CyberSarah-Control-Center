@@ -29,10 +29,10 @@ jobs:
           echo "== Domains (roh) =="
           curl -s -H "Authorization: Bearer $RENDER_API_KEY" "https://api.render.com/v1/services/srv-dahjgllg1s2s73bf9u4g/domains" | head -c 2000; echo
           echo "== DNS A/AAAA =="
-          for H in cybersarah-ki.com www.cybersarah-ki.com hub.cybersarah-ki.com app.cybersarah-ki.com; do
+          for H in cybersarah-ki.com www.cybersarah-ki.com hub.cybersarah-ki.com cybersarah-control-center-hmlc.onrender.com; do
             A=$(dig +short A "$H" | tr '\n' ' ')
             AAAA=$(dig +short AAAA "$H" | tr '\n' ' ')
             echo "$H | A: $A| AAAA: $AAAA"
           done
           echo "== Health-Check auf Deploy-Status =="
-          curl -s --max-time 90 "https://app.cybersarah-ki.com/api/ready" | head -c 300; echo
+          curl -s --max-time 90 "https://cybersarah-control-center-hmlc.onrender.com/api/ready" | head -c 300; echo
