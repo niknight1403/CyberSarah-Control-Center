@@ -1,0 +1,34 @@
+name: Revenue Bridge Contract
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/revenue-bridge-contract.yml'
+      - '.github/workflows/revenue-readiness.yml'
+      - 'scripts/revenue-readiness*.mjs'
+      - 'modules/revenue-os/artifacts/api-server/src/integration-server.ts'
+      - 'modules/revenue-os/artifacts/api-server/src/lib/readiness-contract.json'
+      - 'modules/revenue-os/lib/db/src/revenue-bridge-hosting.ts'
+      - 'render.revenue-bridge.yaml'
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Check protocol, allowlist and hosted TLS configuration
+        run: |
+          node --check scripts/revenue-readiness.mjs
+          node --test scripts/revenue-readiness-bridge.test.mjs modules/revenue-os/tests/hosted-revenue-bridge.test.mjs
+      - name: Build the integration service without production access
+        working-directory: modules/revenue-os
+        run: |
+          corepack pnpm install --frozen-lockfile --filter @workspace/api-server...
+          corepack pnpm --filter @workspace/api-server build:integration

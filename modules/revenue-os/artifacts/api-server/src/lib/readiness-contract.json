@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "queries": {
+    "hara_proposals": "SELECT id, titel, status, kanal, geschaetzter_monatsumsatz, created_at FROM public.hara_proposals LIMIT 0",
+    "hara_performance": "SELECT id, resultat, created_at FROM public.hara_performance LIMIT 0",
+    "subscription_plans": "SELECT id, name, preis, waehrung, intervall, trial_tage, aktiv, reihenfolge FROM public.subscription_plans LIMIT 0",
+    "customer_subscriptions": "SELECT status, trial_ende, plan_id, created_at FROM public.customer_subscriptions LIMIT 0",
+    "subscription_invoices": "SELECT betrag, status, bezahlt_am, created_at, waehrung FROM public.subscription_invoices LIMIT 0",
+    "cross_sell_rules": "SELECT id, quell_produkt, ziel_produkt, aktiv, anzahl_empfohlen, anzahl_konvertiert FROM public.cross_sell_rules LIMIT 0",
+    "cross_sell_recommendations": "SELECT status FROM public.cross_sell_recommendations LIMIT 0",
+    "expansion_chancen": "SELECT id, titel, status, kategorie, geschaetzter_umsatz, validiert, prioritaet, created_at FROM public.expansion_chancen LIMIT 0"
+  }
+}
