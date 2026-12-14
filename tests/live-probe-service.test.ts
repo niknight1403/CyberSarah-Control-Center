@@ -64,6 +64,20 @@ describe("Live-Probe-Service", () => {
     resetLiveProbeCache();
   });
 
+  it.each([ [503, 0], [200, 2], [200, 5] ])("meldet DNS-Ausfall bei HTTP %i und DNS %i", async (status, code) => {
+    const { impl } = fakeFetch([
+      { match: /dns-query/, status, body: { Status: code } },
+      ...resendRoutes(),
+    ]);
+    const report = await collectLiveProbes({
+      env: { RESEND_API_KEY: "re_" + "a".repeat(20) }, fetchImpl: impl, domain: DOMAIN,
+    });
+    const check = report.results.find(result => result.name === "Resend-DNS-Records");
+    expect(check?.severity).toBe("fail");
+    expect(check?.detail).toContain("DNS-Abfrage fehlgeschlagen für TXT send." + DOMAIN);
+    expect(report.results.find(result => result.name === "DMARC-Record")?.detail).toContain("Abfrage fehlgeschlagen");
+  });
+
   it("prueft Resend inklusive DNS-Abgleich und benennt die fehlenden Records", async () => {
     const { impl, calls } = fakeFetch(resendRoutes());
     const report = await collectLiveProbes({
@@ -176,12 +190,12 @@ describe("Live-Probe-Service", () => {
       {
         match: /dns-query\?name=send\.cybersarah-ki\.com&type=TXT/,
         status: 200,
-        body: { Answer: [{ data: '"v=spf1 include:amazonses.com ~all"' }] },
+        body: { Status: 0, Answer: [{ data: '"v=spf1 include:amazonses.com ~all"' }] },
       },
       {
         match: /dns-query\?name=_dmarc\./,
         status: 200,
-        body: { Answer: [{ data: '"v=DMARC1; p=none; rua=mailto:dmarc@cybersarah-ki.com"' }] },
+        body: { Status: 0, Answer: [{ data: '"v=DMARC1; p=none; rua=mailto:dmarc@cybersarah-ki.com"' }] },
       },
     ]);
     const report = await collectLiveProbes({
