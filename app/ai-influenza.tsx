@@ -1,3 +1,5 @@
+import { router } from "expo-router";
+import { getAiPersonaId } from "../lib/ai-persona-catalog";
 /**
  * Oeffentliche Verkaufsseite des AI Influenza Teams.
  *
@@ -57,7 +59,7 @@ function euro(cents: number) {
 const ABLAUF: readonly { step: string; detail: string }[] = [
   { step: "1 · Analyse", detail: "Wir lesen deinen Markt, deine Wettbewerber und deine bisherigen Kanaele. Ergebnis: eine belegte Ausgangslage statt Bauchgefuehl." },
   { step: "2 · Aufbau", detail: "Zielgruppe, Angebot und Preislogik werden festgelegt, die Kampagnen und Content-Pakete daraus abgeleitet." },
-  { step: "3 · Betrieb", detail: "Content, Video und Ausspielung laufen im Tageszyklus. Jede Aktion und jeder Token-Verbrauch ist im Dashboard nachvollziehbar." },
+  { step: "3 · Betrieb", detail: "Das Team bereitet die vereinbarten Inhalte vor. Veröffentlichung erst nach Freigabe; Status und Kosten bleiben nachvollziehbar." },
   { step: "4 · Auswertung", detail: "Monatlicher Report: Umsatz, Kosten, Marge je Auftrag. Was nicht traegt, fliegt raus." },
 ];
 
@@ -70,7 +72,7 @@ export default function AiInfluenzaVerkaufsseite() {
     if (aiInfluenzaBookingMode(packageId) !== "checkout" || guestCheckout.isPending) return;
     setCheckoutError("");
     try {
-      const result = await guestCheckout.mutateAsync({ packageId });
+      const result = await guestCheckout.mutateAsync({ packageId, persona: persona ?? undefined });
       if (Platform.OS === "web") {
         window.location.assign(result.url);
       } else {
@@ -97,7 +99,8 @@ export default function AiInfluenzaVerkaufsseite() {
   const [email, setEmail] = useState("");
   const [company, setCompany] = useState("");
   const [goal, setGoal] = useState("");
-  const { interest, checkout } = useLocalSearchParams<{ interest?: string; checkout?: string }>();
+  const { interest, checkout, persona: rawPersona } = useLocalSearchParams<{ persona?: string; interest?: string; checkout?: string }>();
+  const persona = getAiPersonaId(rawPersona);
   const [packageChoice, setPackageChoice] = useState<AiInfluenzaIntroPackageChoice>(
     interest === "growth" || interest === "elite" ? interest : "unsure",
   );
@@ -171,6 +174,17 @@ export default function AiInfluenzaVerkaufsseite() {
             ))}
           </GlassCard>
 
+          <GlassCard accent="cyan" style={styles.card}>
+            <Text style={styles.kicker}>ARBEITSPROBE · FIKTIVES BRIEFING</Text>
+            <Text style={styles.small}>Eine kleine Kaffeerösterei möchte ihre neue Bohne erklären, ohne mit Rabatten oder Leistungsversprechen zu werben.</Text>
+            <Text style={styles.deliverable}>· Persona „Mira“: erklärt den Geschmack in einem kurzen Clip.</Text>
+            <Text style={styles.deliverable}>· Persona „Jules“: zeigt im Bild-Post Bohne, Mahlgrad und Zubereitung.</Text>
+            <Text style={styles.deliverable}>· Persona „Nika“: beantwortet die Frage „Für welche Brühmethode passt sie?“</Text>
+            <Text style={styles.tinyNote}>Redaktionelles Beispiel, keine Kundenreferenz und keine Aussage über erzielte Reichweite.</Text>
+          </GlassCard>
+
+          <GlowButton label="Persona-Kits in der App öffnen" accent="cyan" variant="secondary"
+            onPress={() => router.push({ pathname: "/persona-kit", params: persona ? { persona } : {} })} />
           <Text style={styles.sectionTitle}>Pakete</Text>
           {PACKAGE_ORDER.map((packageId) => {
             const pkg = AI_INFLUENZA_PACKAGES[packageId];

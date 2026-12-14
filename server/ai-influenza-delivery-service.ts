@@ -70,6 +70,8 @@ export async function generateAiInfluenzaTaskDraft(taskJobId:number){
   const cost=estimateAiInfluenzaUsageCost({model:llm.model,usage:llm.usage??null});
   const result={
     draftGenerated:true,
+    delivery:"draft-only" as const,
+    deliveryVerified:false as const,
     packageId,
     taskKind:payload.taskKind,
     channel:brief?.channel??"multi-channel",

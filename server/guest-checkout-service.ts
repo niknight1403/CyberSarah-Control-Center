@@ -20,6 +20,7 @@ import {
   buildMagicLinkUrl,
   guestDisplayName,
   guestOpenIdForEmail,
+  hasPaidAiInfluenzaGuestCheckout,
   readGuestPurchase,
   type CheckoutSessionLike,
 } from "../lib/guest-checkout-logic";
@@ -48,6 +49,9 @@ function appBaseUrl(): string {
 export async function provisionGuestAccountAfterPurchase(
   session: CheckoutSessionLike,
 ): Promise<GuestProvisionResult> {
+  if (!hasPaidAiInfluenzaGuestCheckout(session)) {
+    return { handled: false, reason: "Keine bestätigte AI-Influenza-Zahlung." };
+  }
   const purchase = readGuestPurchase(session);
   if (!purchase) return { handled: false, reason: "Keine Gast-Session (Konto vorhanden oder Adresse fehlt)." };
 

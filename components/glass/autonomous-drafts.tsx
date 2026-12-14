@@ -28,6 +28,7 @@ import {
 import { glassPalette, glassSurface } from "@/lib/design/future-glass";
 
 type DraftsCardProps = {
+  onPrepareContent?: (payload: ContentDraftPayload) => void | Promise<void>;
   kinds: readonly DraftKind[];
   accent?: "cyan" | "green" | "purple" | "blue";
   /** Nur fuer kind "idea": legt die freigegebene Idee in die Inbox. */
@@ -57,7 +58,7 @@ function describePayload(row: DraftRow): string {
   return `${payload.note}\n\nWarum: ${payload.rationale}`;
 }
 
-export function AutonomousDraftsCard({ kinds, accent = "purple", onAdoptIdea, onAdoptRevenueLoop, revenueHubs, autoGenerate = true }: DraftsCardProps) {
+export function AutonomousDraftsCard({ kinds, accent = "purple", onAdoptIdea, onAdoptRevenueLoop, onPrepareContent, revenueHubs, autoGenerate = true }: DraftsCardProps) {
   const styles = useMemo(() => createStyles(), []);
   const [busyId, setBusyId] = useState<number | null>(null);
   /** Fehlermeldung gehoert zur Zeile, die sie ausgeloest hat — sonst bleibt sie unsichtbar. */
@@ -204,6 +205,16 @@ export function AutonomousDraftsCard({ kinds, accent = "purple", onAdoptIdea, on
                 <StatusChip label={draftKindLabel(row.kind)} accent={accent} />
                 <Text style={styles.hint}>{draftApprovalHint(row.kind)}</Text>
               </View>
+            {row.kind === "content" && onPrepareContent ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Reel in Media Studio vorbereiten, nicht direkt veroeffentlichen"
+                onPress={() => void onPrepareContent(row.payload as ContentDraftPayload)}
+                style={styles.generateButton}
+              >
+                <Text style={styles.generateText}>Reel in Media Studio vorbereiten</Text>
+              </Pressable>
+            ) : null}
               <Text style={styles.payload}>{describePayload(row)}</Text>
               {notice?.id === row.id ? <Text style={styles.errorNote}>{notice.text}</Text> : null}
               <View style={styles.buttonRow}>

@@ -1,3 +1,7 @@
+import { aiInfluenzaGuestCheckoutAvailable, aiInfluenzaPublicSales } from "./ai-influenza-public-sales";
+import { AI_PERSONA_IDS, personaCheckoutAttribution } from "../lib/ai-persona-catalog";
+import { aiPersonaSalesMetrics } from "./ai-persona-sales-analytics";
+import { randomUUID } from "node:crypto";
 import {TRPCError} from "@trpc/server";
 import {z} from "zod";
 import {
@@ -37,6 +41,8 @@ import { GROWTH_PILOT_REVIEW } from "./growth-pilot-review";
 const packageId=z.enum(AI_INFLUENZA_PACKAGE_IDS);
 
 export const aiInfluenzaTeamRouter=router({
+  publicSales:publicProcedure.query(() => aiInfluenzaPublicSales(process.env)),
+  personaSales:adminProcedure.query(() => aiPersonaSalesMetrics()),
   catalog:publicProcedure.query(()=>({
     businessUnit:"AI Influenza Team",
     packages:Object.values(AI_INFLUENZA_PACKAGES).map((pkg) => ({
@@ -115,27 +121,33 @@ export const aiInfluenzaTeamRouter=router({
    */
   guestCheckout:publicProcedure.input(z.object({
     packageId:z.enum(AI_INFLUENZA_PACKAGE_IDS),
+    persona:z.enum(AI_PERSONA_IDS).optional(),
     email:z.string().trim().email().max(200).optional(),
   })).mutation(async({input})=>{
-    const blockReason=aiInfluenzaBookingBlockReason(input.packageId);
-    if(blockReason)throw new TRPCError({code:"PRECONDITION_FAILED",message:blockReason});
-    const orderReference=`guest-checkout-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
+    const reason = aiInfluenzaBookingBlockReason(input.packageId);
+    if (reason) throw new TRPCError({ code: "PRECONDITION_FAILED", message: reason });
+    if (!aiInfluenzaGuestCheckoutAvailable(input.packageId, process.env)) {
+      throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Dieses Paket ist online gerade nicht buchbar. Ein Erstgespräch ist weiterhin möglich." });
+    }
+    const persona = personaCheckoutAttribution(input.persona, input.packageId);
+    const orderReference=`guest-checkout-${randomUUID()}`;
     try{
       const checkout=await createAiInfluenzaGuestCheckoutSession({
         packageId:input.packageId,
         orderId:orderReference,
         email:input.email??null,
+        persona,
       });
       // Gestarteter Checkout wird protokolliert, damit der Engpass messbar ist.
       await recordConversionEvent({
         eventType:CONVERSION_EVENT_TYPES.checkoutStarted,
         orderKey:`checkout_started:${checkout.sessionId}`,
         amountCents:AI_INFLUENZA_PACKAGES[input.packageId].monthlyPriceCents,
-        payload:{packageId:input.packageId, guest:true, orderReference},
+        payload:{packageId:input.packageId, guest:true, orderReference, ...(persona ? { persona } : {})},
       });
       return checkout;
-    }catch(error){
-      throw new TRPCError({code:"PRECONDITION_FAILED",message:error instanceof Error?error.message:"Gast-Checkout konnte nicht vorbereitet werden."});
+    }catch{
+      throw new TRPCError({code:"PRECONDITION_FAILED",message:"Der Checkout konnte nicht geöffnet werden. Bitte versuche es später erneut oder frage ein Erstgespräch an."});
     }
   }),
   /**

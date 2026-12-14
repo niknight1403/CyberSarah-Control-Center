@@ -1,3 +1,5 @@
+import { matchesAiInfluenzaAdvertisedPrice } from "./ai-influenza-public-sales";
+import { personaCheckoutAttribution, type AiPersonaId } from "../lib/ai-persona-catalog";
 import Stripe from "stripe";
 import { createHash } from "node:crypto";
 import * as db from "./db";
@@ -25,7 +27,7 @@ import { provisionGuestAccountAfterPurchase } from "./guest-checkout-service";
 import { CONVERSION_EVENT_TYPES, recordConversionEvent } from "./conversion-tracking";
 import { refundCreditsForCharge } from "./credit-ledger";
 import { findCreditPack, stripePriceIdFor } from "../lib/pricing-config";
-import { buildGuestCheckoutMetadata } from "../lib/guest-checkout-logic";
+import { buildGuestCheckoutMetadata, hasPaidAiInfluenzaGuestCheckout } from "../lib/guest-checkout-logic";
 import { canStartNewAccountSubscription, isAiInfluenzaSubscription, subscriptionBlocksAccountCheckout } from "../lib/account-subscription-logic";
 import {aiInfluenzaBookingBlockReason,buildAiInfluenzaStripeLineItem,type AiInfluenzaPackageId} from "../lib/ai-influenza-team-logic";
 import {recordAiInfluenzaInvoice,syncAiInfluenzaSubscription} from "./ai-influenza-stripe-sync";
@@ -426,6 +428,8 @@ async function bookCheckoutEvent(event: Stripe.Event): Promise<void> {
   }
   if (provision.applied) {
     // Abgeschlossener Checkout als Conversion-Event: Grundlage der KPI-Auswertung.
+    const persona = event.livemode === true && hasPaidAiInfluenzaGuestCheckout(session)
+      ? personaCheckoutAttribution(session.metadata?.persona, session.metadata?.packageId) : null;
     await recordConversionEvent({
       eventType: CONVERSION_EVENT_TYPES.checkoutCompleted,
       orderKey: `checkout_completed:${session.id ?? event.id ?? "unbekannt"}`,
@@ -435,6 +439,7 @@ async function bookCheckoutEvent(event: Stripe.Event): Promise<void> {
         guest: session.metadata?.guest === "1",
         packageId: session.metadata?.packageId ?? null,
         plan: provision.kind === "plan" ? provision.plan : null,
+        ...(persona ? { persona, personaPaidVerified: true } : {}),
       },
     });
     console.info(
@@ -757,23 +762,32 @@ export async function createAiInfluenzaGuestCheckoutSession(input:{
   packageId:AiInfluenzaPackageId;
   orderId:string;
   email?:string|null;
+  persona?: AiPersonaId | null;
 }){
   const bookingBlock=aiInfluenzaBookingBlockReason(input.packageId);
   if(bookingBlock)throw new Error(bookingBlock);
   const stripe=assertLiveStripeConfiguration();
   const baseUrl=getAppBaseUrl();
+  const lineItem = buildAiInfluenzaStripeLineItem(input.packageId, process.env);
+  if ("price" in lineItem && lineItem.price) {
+    const price = await stripe.prices.retrieve(lineItem.price);
+    if (!matchesAiInfluenzaAdvertisedPrice(input.packageId, price)) {
+      throw new Error("Der konfigurierte Preis entspricht nicht dem veröffentlichten Angebot.");
+    }
+  }
   const metadata=buildGuestCheckoutMetadata({
     packageId:input.packageId,
     orderId:input.orderId,
-    email:input.email??null,
   });
+  const persona = personaCheckoutAttribution(input.persona, input.packageId);
+  if (persona) metadata.persona = persona;
   const prefilledEmail=(input.email??"").trim().toLowerCase();
   const session=await stripe.checkout.sessions.create({
     mode:"subscription",
     // Bewusst kein `customer`: Stripe legt ihn an und fragt die Adresse ab.
     ...(prefilledEmail?{customer_email:prefilledEmail}:{}),
     client_reference_id:input.orderId,
-    line_items:[buildAiInfluenzaStripeLineItem(input.packageId,process.env as Record<string,string|undefined>)],
+    line_items:[lineItem],
     success_url:`${baseUrl}/ai-influenza-danke?order=${encodeURIComponent(input.orderId)}&guest=1&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url:`${baseUrl}/ai-influenza?checkout=cancelled`,
     allow_promotion_codes:false,

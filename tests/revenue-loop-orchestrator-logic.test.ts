@@ -20,6 +20,7 @@ const NOW = Date.UTC(2026, 10, 2, 6, 0, 0);
 
 function snapshot(overrides: Partial<RevenueAutopilotSnapshot> = {}): RevenueAutopilotSnapshot {
   return {
+    newMrr1dEur: null, newMrr7dEur: null,
     landingViews: 1000,
     signups: 100,
     checkoutStarts: 40,

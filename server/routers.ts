@@ -89,6 +89,7 @@ import { backupDrRouter } from "./backup-dr-router";
 import { releaseAutomationRouter } from "./release-automation-router";
 import { revenueIntegrationsRouter } from "./revenue-integrations-router";
 import { growthNetworkRouter } from "./growth-network-router";
+import { commerceStudioAutopilotRouter } from "./commerce-studio-autopilot-router";
 import { facelessChannelRouter } from "./faceless-channel-router";
 import { aiInfluenzaTeamRouter } from "./ai-influenza-team-router";
 import { cxWorkforceRouter } from "./cx-workforce-router";
@@ -96,6 +97,7 @@ import { gxpGovernanceRouter } from "./gxp-governance-router";
 import { publicProcedure, router } from "./_core/trpc";
 
 export const appRouter = router({
+  commerceStudio: commerceStudioAutopilotRouter,
   // if you need to use socket.io, read and register route in server/_core/index.ts, all api should start with '/api/' so that the gateway can route correctly
   system: systemRouter,
   agents: agentsRouter,

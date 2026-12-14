@@ -1,3 +1,4 @@
+import { queueRevenueIncidents } from "./revenue-incident-queue";
 import { runDraftEngine, type DraftEngineRunResult } from "./draft-engine";
 import { runRevenueAutopilot, type RevenueAutopilotRunResult } from "./revenue-autopilot";
 import { triggerRevenueScan } from "./revenue-command-service";
@@ -56,6 +57,7 @@ export type ControlCenterAutopilotDeps = {
   learnInfluencers?: typeof refreshInfluencerLearning;
   b2bOverview?: typeof b2bNetworkOverview;
   growth?: typeof runGrowthPulse;
+  incidentQueue?: typeof queueRevenueIncidents;
   throughput?: typeof revenueThroughputOverview;
   aiInfluenza?: typeof runAiInfluenzaAutopilotStep;
   salesCatalog?: typeof runSalesCatalogStep;
@@ -226,6 +228,12 @@ export async function runControlCenterAutopilot(deps: ControlCenterAutopilotDeps
     if (throughput.status === "repair") blocked.push(...throughput.blockers.map(item => `Revenue: ${item}`));
     else realActions.push(`Revenue Throughput stabil · 30d Run-Rate ${throughput.revenueVelocity.monthlyRunRateEur.toLocaleString("de-DE")} EUR`);
     for (const gap of throughput.configurationGaps ?? []) deferred.push(`Revenue: ${gap}`);
+  }
+  if (throughput?.incidents?.length) {
+    try {
+      const queue = await (deps.incidentQueue ?? queueRevenueIncidents)(throughput.incidents);
+      if (queue.queued) realActions.push(`${queue.queued} Revenue-Incidents persistent priorisiert`);
+    } catch { blocked.push("Revenue Incident Queue: Speicherung fehlgeschlagen"); }
   }
   for (const item of drafts.skipped) {
     const detail = `${item.kind}: ${item.reason}`;
