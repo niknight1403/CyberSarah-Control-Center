@@ -1,3 +1,4 @@
+import { mailReplyTo } from "./mail-reply";
 /**
  * Sprint 266 — Resend-Versanddienst: Idempotenz-Schluessel in KV,
  * Tageslimit, ehrlicher Nicht-Konfiguriert-Zustand.
@@ -44,7 +45,7 @@ export async function dispatchTransactionalEmail(input: EmailDispatchInput): Pro
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to: [input.to], subject: input.subject, text: input.body }),
+      body: JSON.stringify({ from, reply_to: mailReplyTo, to: [input.to], subject: input.subject, text: input.body }),
       signal: AbortSignal.timeout(20_000),
     });
     if (!response.ok) {

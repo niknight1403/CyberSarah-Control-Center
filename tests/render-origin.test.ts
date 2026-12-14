@@ -26,6 +26,7 @@ it("preserves previews and deliberate custom origins", () => {
 
 it("keeps live diagnostics on the checkout origin by default", async () => {
   const { readFile } = await import("node:fs/promises");
+  const { URL } = await import("node:url");
   for (const script of [
     "deploy-production-env.sh", "integration-audit.ts", "live-superagent-capability-check.mjs",
     "self_heal_monitor.py", "smoke-live.mjs", "sprint379-e2e-smoke.mjs",

@@ -29,6 +29,7 @@ describe("revenue connectors: safe HTTP contracts",()=>{
   expect(mock).not.toHaveBeenCalled();
   const sent=await sendApprovedEmail("key",{...email,approved:true},mock);
   expect(sent.id).toBe("email-id");
+  expect(JSON.parse(mock.mock.calls[0][1].body)).toMatchObject({from:email.from,reply_to:"cybersarah1403@gmail.com"});
   expect(mock.mock.calls[0][1].headers["Idempotency-Key"]).toBe(email.idempotencyKey);
   await expect(sendApprovedEmail("key",{...email,approved:true,optedOut:true},mock)).rejects.toThrow();
  });
