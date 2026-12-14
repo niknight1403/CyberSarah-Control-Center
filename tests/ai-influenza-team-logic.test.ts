@@ -15,6 +15,7 @@ describe("AI Influenza Team domain",()=>{
     expect(AI_INFLUENZA_PACKAGES.starter.monthlyPriceCents).toBe(29900);
     expect(AI_INFLUENZA_PACKAGES.growth.monthlyPriceCents).toBe(99900);
     expect(AI_INFLUENZA_PACKAGES.business.monthlyPriceCents).toBe(249900);
+    expect(AI_INFLUENZA_PACKAGES.elite.monthlyPriceCents).toBe(499900);
     expect(AI_INFLUENZA_AGENTS).toHaveLength(8);
     expect(AI_INFLUENZA_AGENTS.every(agent=>agent.externalActionAllowed===false)).toBe(true);
   });
