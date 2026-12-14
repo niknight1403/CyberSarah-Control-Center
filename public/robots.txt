@@ -1,4 +1,4 @@
-# CyberSarah Control Center — app.cybersarah-ki.com
+# CyberSarah Control Center — cybersarah-control-center-hmlc.onrender.com
 User-agent: *
 Allow: /
 Allow: /landing
@@ -19,4 +19,4 @@ Disallow: /plugins
 Disallow: /settings
 Disallow: /storage-manager
 
-Sitemap: https://app.cybersarah-ki.com/sitemap.xml
+Sitemap: https://cybersarah-control-center-hmlc.onrender.com/sitemap.xml

@@ -145,11 +145,11 @@ export default function Root({ children }: { children?: ReactNode }) {
         <meta name="robots" content="index, follow, max-image-preview:large" />
         <meta name="theme-color" content="#0A0D12" />
         <meta name="color-scheme" content="dark light" />
-        <link rel="canonical" href="https://app.cybersarah-ki.com/" />
+        <link rel="canonical" href="https://cybersarah-control-center-hmlc.onrender.com/" />
         <meta property="og:type" content="website" />
         <meta property="og:site_name" content="CyberSarah Control Center" />
         <meta property="og:locale" content="de_DE" />
-        <meta property="og:url" content="https://app.cybersarah-ki.com/" />
+        <meta property="og:url" content="https://cybersarah-control-center-hmlc.onrender.com/" />
         <meta property="og:title" content="CyberSarah Control Center — KI-Agenten für Umsatz und Reichweite" />
         <meta
           property="og:description"
@@ -158,7 +158,7 @@ export default function Root({ children }: { children?: ReactNode }) {
         {/* Das Bild liegt in public/ und wird mit dem Web-Export ausgeliefert.
             Vorher zeigte og:image auf /assets/assets/images/icon.png — dieser
             Pfad antwortete mit 404, jede geteilte Vorschau blieb ohne Bild. */}
-        <meta property="og:image" content="https://app.cybersarah-ki.com/og-image.png" />
+        <meta property="og:image" content="https://cybersarah-control-center-hmlc.onrender.com/og-image.png" />
         <meta property="og:image:type" content="image/png" />
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="630" />
@@ -169,7 +169,7 @@ export default function Root({ children }: { children?: ReactNode }) {
           name="twitter:description"
           content="KI-Agenten bauen, betreiben und überwachen Apps und Umsatz-Automatisierungen."
         />
-        <meta name="twitter:image" content="https://app.cybersarah-ki.com/og-image.png" />
+        <meta name="twitter:image" content="https://cybersarah-control-center-hmlc.onrender.com/og-image.png" />
         <meta name="twitter:image:alt" content="CyberSarah Control Center — KI-Agenten für Umsatz und Reichweite" />
         <link rel="icon" href="/favicon.ico" sizes="any" />
         <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
@@ -183,7 +183,7 @@ export default function Root({ children }: { children?: ReactNode }) {
               name: "CyberSarah Control Center",
               applicationCategory: "BusinessApplication",
               operatingSystem: "Web, Android",
-              url: "https://app.cybersarah-ki.com/",
+              url: "https://cybersarah-control-center-hmlc.onrender.com/",
               inLanguage: "de-DE",
               description:
                 "KI-Agenten bauen, betreiben und überwachen Apps und Umsatz-Automatisierungen. Live-Kennzahlen, Freigaben für alles, was nach außen geht.",

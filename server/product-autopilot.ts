@@ -36,7 +36,7 @@ const API_BASE = "https://www.digistore24.com/api/call";
 const OFFER_KIND = "digistore24_product";
 const JOB_KIND = "product_autopilot";
 const MAX_ATTEMPTS = 3;
-const DEFAULT_THANKYOU = "https://app.cybersarah-ki.com/";
+const DEFAULT_THANKYOU = "https://cybersarah-control-center-hmlc.onrender.com/";
 
 export type AutopilotRunOptions = {
   maxProducts?: number;

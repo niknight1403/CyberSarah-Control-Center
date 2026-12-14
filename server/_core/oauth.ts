@@ -139,7 +139,7 @@ export function registerOAuthRoutes(app: Express) {
    */
   app.get("/api/auth/magic", async (req: Request, res: Response) => {
     const token = getQueryParam(req, "token");
-    const target = (process.env.APP_BASE_URL || process.env.RENDER_EXTERNAL_URL || "https://app.cybersarah-ki.com").replace(/\/+$/, "");
+    const target = (process.env.APP_BASE_URL || process.env.RENDER_EXTERNAL_URL || "https://cybersarah-control-center-hmlc.onrender.com").replace(/\/+$/, "");
     const fail = (reason: string) => res.redirect(302, `${target}/login?magic=invalid&reason=${encodeURIComponent(reason)}`);
     if (!token) return fail("token-fehlt");
     const session = await sdk.verifySession(token);

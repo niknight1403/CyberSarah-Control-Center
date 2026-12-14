@@ -28,8 +28,8 @@ describe("Injektion des SEO-Kopfes", () => {
     expect(changed).toBe(true);
     expect(html).toContain('<html lang="de"');
     expect(html).toContain("<title>CyberSarah Control Center — KI-Agenten für Umsatz und Reichweite</title>");
-    expect(html).toContain('property="og:image" content="https://app.cybersarah-ki.com/og-image.png"');
-    expect(html).toContain('rel="canonical" href="https://app.cybersarah-ki.com/"');
+    expect(html).toContain('property="og:image" content="https://cybersarah-control-center-hmlc.onrender.com/og-image.png"');
+    expect(html).toContain('rel="canonical" href="https://cybersarah-control-center-hmlc.onrender.com/"');
     expect(html).toContain('name="description"');
     expect(html).toContain('type="application/ld+json"');
     expect(html).toContain('"@type":"SoftwareApplication"');
@@ -78,7 +78,7 @@ describe("Gleichlauf mit app/+html.tsx", () => {
     };
 
     const ogImage = get("og:image", "property");
-    expect(ogImage).toBe("https://app.cybersarah-ki.com/og-image.png");
+    expect(ogImage).toBe("https://cybersarah-control-center-hmlc.onrender.com/og-image.png");
     expect(HEAD_TAGS.find((tag: { property?: string }) => tag.property === "og:image")?.content).toBe(ogImage);
 
     const description = get("description", "name");

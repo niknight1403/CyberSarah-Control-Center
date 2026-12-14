@@ -60,7 +60,7 @@ export function resolveDigistore24Urls(env: Record<string, string | undefined> =
   salespageUrl: string;
   thankyouUrl: string;
 } {
-  const base = (env.APP_BASE_URL?.trim() || "https://app.cybersarah-ki.com").replace(/\/+$/, "");
+  const base = (env.APP_BASE_URL?.trim() || "https://cybersarah-control-center-hmlc.onrender.com").replace(/\/+$/, "");
   return {
     salespageUrl: env.DIGISTORE24_SALES_URL?.trim() || `${base}${DIGISTORE24_PAGE_PATHS.salespage}`,
     thankyouUrl: env.DIGISTORE24_THANKYOU_URL?.trim() || `${base}${DIGISTORE24_PAGE_PATHS.thankyou}`,

@@ -37,7 +37,7 @@ export type GuestProvisionResult =
 
 function appBaseUrl(): string {
   const configured = process.env.APP_BASE_URL?.trim() || process.env.RENDER_EXTERNAL_URL?.trim();
-  return (configured || "https://app.cybersarah-ki.com").replace(/\/+$/, "");
+  return (configured || "https://cybersarah-control-center-hmlc.onrender.com").replace(/\/+$/, "");
 }
 
 /**
