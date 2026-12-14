@@ -22,6 +22,7 @@ import {
 const NOW = 1_800_000_000_000;
 
 const guestSession = {
+  payment_status: "paid",
   metadata: { packageId: "starter", orderId: "order-77", guest: "1" },
   customer_details: { email: "Kunde@Example.COM" },
   customer: "cus_123",
@@ -30,6 +31,12 @@ const guestSession = {
 };
 
 describe("readGuestPurchase", () => {
+  it.each(["unpaid", "no_payment_required", undefined, null])("wartet bei %s auf die Zahlung", (payment_status) => {
+    const pending = { ...guestSession, payment_status };
+    expect(readGuestPurchase(pending)).toBeNull();
+    expect(readGuestPurchase({ ...pending, payment_status: "paid" })?.isGuest).toBe(true);
+  });
+
   it("erkennt einen Gast-Kauf und normalisiert die Adresse", () => {
     const purchase = readGuestPurchase(guestSession);
     expect(purchase).toEqual({
