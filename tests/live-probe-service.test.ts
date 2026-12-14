@@ -51,11 +51,11 @@ const resendRoutes = (): Route[] => [
   },
   {
     // SPF-Record ist gesetzt, DKIM fehlt, DMARC fehlt.
-    match: /dns-query\?name=send&type=TXT/,
+    match: /dns-query\?name=send\.cybersarah-ki\.com&type=TXT/,
     status: 200,
     body: { Status: 0, Answer: [{ data: '"v=spf1 include:amazonses.com ~all"' }] },
   },
-  { match: /dns-query\?name=resend\._domainkey/, status: 200, body: { Status: 3 } },
+  { match: /dns-query\?name=resend\._domainkey\.cybersarah-ki\.com&type=TXT/, status: 200, body: { Status: 3 } },
   { match: /dns-query\?name=_dmarc\./, status: 200, body: { Status: 3 } },
 ];
 
@@ -65,13 +65,14 @@ describe("Live-Probe-Service", () => {
   });
 
   it("prueft Resend inklusive DNS-Abgleich und benennt die fehlenden Records", async () => {
-    const { impl } = fakeFetch(resendRoutes());
+    const { impl, calls } = fakeFetch(resendRoutes());
     const report = await collectLiveProbes({
       env: { RESEND_API_KEY: "re_" + "a".repeat(20) },
       fetchImpl: impl,
       domain: DOMAIN,
     });
 
+    expect(calls.join(" ")).toContain("name=resend._domainkey.cybersarah-ki.com&type=TXT");
     const byName = Object.fromEntries(report.results.map((result) => [result.name, result]));
     expect(byName["Resend-Absenderdomain"]?.severity).toBe("fail");
     expect(byName["Resend-Absenderdomain"]?.detail).toMatch(/nie gestartet/);
@@ -173,7 +174,7 @@ describe("Live-Probe-Service", () => {
         body: { records: [{ record: "SPF", name: "send", type: "TXT", value: "v=spf1 include:amazonses.com ~all" }] },
       },
       {
-        match: /dns-query\?name=send&type=TXT/,
+        match: /dns-query\?name=send\.cybersarah-ki\.com&type=TXT/,
         status: 200,
         body: { Answer: [{ data: '"v=spf1 include:amazonses.com ~all"' }] },
       },

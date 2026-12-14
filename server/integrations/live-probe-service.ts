@@ -121,13 +121,19 @@ async function resolveDns(
 }
 
 async function resolveResendRecords(
+  domain: string,
   records: readonly ResendRecord[],
   fetchImpl: typeof fetch,
   timeoutMs: number,
 ): Promise<Record<string, string[]>> {
   const liveDns: Record<string, string[]> = {};
   for (const record of records) {
-    liveDns[`${record.type}:${record.name}`] = await resolveDns(record.name, record.type, fetchImpl, timeoutMs);
+    const zone = domain.toLowerCase().replace(/\.$/, "");
+    const label = record.name.toLowerCase().replace(/\.$/, "");
+    const host = label === "@" || !label ? zone
+      : label === zone || label.endsWith("." + zone) || record.name.endsWith(".") ? label
+      : label + "." + zone;
+    liveDns[`${record.type}:${record.name}`] = await resolveDns(host, record.type, fetchImpl, timeoutMs);
   }
   return liveDns;
 }
@@ -196,7 +202,7 @@ export async function collectLiveProbes(options: LiveProbeOptions = {}): Promise
       );
       if (detailResponse.status === 200) {
         const records = extractResendRecords(detailResponse.body);
-        const liveDns = await resolveResendRecords(records, fetchImpl, timeoutMs);
+        const liveDns = await resolveResendRecords(evaluation.domain.name, records, fetchImpl, timeoutMs);
         const alignment = evaluateDnsAlignment(records, liveDns);
         results.push(withProvider({ name: "Resend-DNS-Records", severity: alignment.severity, detail: alignment.detail }, "resend"));
       } else {
