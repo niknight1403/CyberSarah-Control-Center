@@ -1,3 +1,4 @@
+import { roleForUserUpsert, roleForPublicRegistration } from "../lib/account-role-logic";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { and, desc, eq, notExists, sql } from "drizzle-orm";
@@ -33,10 +34,6 @@ const ADMIN_EMAIL = "niko.oeben@gmail.com";
 
 function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
-}
-
-function isAdministratorEmail(email: string | null | undefined) {
-  return Boolean(email && normalizeEmail(email) === ADMIN_EMAIL);
 }
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -129,12 +126,14 @@ export async function upsertUser(user: InsertUser): Promise<void> {
       values.lastSignedIn = user.lastSignedIn;
       updateSet.lastSignedIn = user.lastSignedIn;
     }
-    if (isAdministratorEmail(user.email) || user.openId === ENV.ownerOpenId) {
-      values.role = "admin";
-      updateSet.role = "admin";
-    } else if (user.role !== undefined) {
-      values.role = user.role;
-      updateSet.role = user.role;
+    const resolvedRole = roleForUserUpsert({
+      openId: user.openId,
+      ownerOpenId: ENV.ownerOpenId,
+      requestedRole: user.role,
+    });
+    if (resolvedRole !== undefined) {
+      values.role = resolvedRole;
+      updateSet.role = resolvedRole;
     }
 
     if (!values.lastSignedIn) {
@@ -225,7 +224,7 @@ export async function createLocalUser(input: {
     name: input.name?.trim() || null,
     passwordHash: input.passwordHash,
     loginMethod: "password",
-    role: isAdministratorEmail(email) ? "admin" : "user",
+    role: roleForPublicRegistration(),
     lastSignedIn: new Date(),
   });
   const user = await getUserByOpenId(input.openId);
@@ -242,7 +241,6 @@ export async function touchUserSession(openId: string) {
     .update(users)
     .set({
       lastSignedIn: new Date(),
-      ...(isAdministratorEmail(user.email) ? { role: "admin" as const } : {}),
     })
     .where(eq(users.id, user.id));
 }
@@ -343,6 +341,23 @@ export async function getModelRouterSetting<T>(key: string): Promise<T | null> {
   return (result[0]?.value as T | undefined) ?? null;
 }
 
+/** Atomare KV-Read/Modify/Write-Operation fuer Zaehler und Credits. */
+export async function updateModelRouterSettingAtomic<T>(key: string, update: (current: T | null) => T): Promise<T> {
+  if (modelRouterKvOverride) {
+    const next = update((modelRouterKvOverride.get(key) as T | undefined) ?? null);
+    modelRouterKvOverride.set(key, next);
+    return next;
+  }
+  const database = await getDb();
+  if (!database) throw new Error("Die Kontodatenbank ist nicht verfügbar.");
+  return database.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${key}))`);
+    const [row] = await tx.select({ value: modelRouterSettings.value }).from(modelRouterSettings).where(eq(modelRouterSettings.key, key)).limit(1);
+    const next = update((row?.value as T | undefined) ?? null);
+    await tx.insert(modelRouterSettings).values({ key, value: next as never }).onConflictDoUpdate({ target: modelRouterSettings.key, set: { value: next as never } });
+    return next;
+  });
+}
 export async function setModelRouterSetting(key: string, value: unknown): Promise<void> {
   if (modelRouterKvOverride) {
     modelRouterKvOverride.set(key, value);
@@ -529,8 +544,6 @@ export async function listChatSessions(userOpenId: string, limit = 500) {
   const ascending = [...messages].reverse();
   return buildSessionOverview(ascending);
 }
-
-export { ADMIN_EMAIL, isAdministratorEmail };
 
 export async function getUserIdForStripeCustomerId(stripeCustomerId: string): Promise<number | null> {
   const db = await getDb();
