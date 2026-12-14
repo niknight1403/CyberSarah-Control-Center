@@ -12,14 +12,14 @@ set -Eeuo pipefail
 # Optional:
 #   --user root
 #   --remote-dir /opt/cybersarah-control-center
-#   --health-url https://app.cybersarah-ki.com
+#   --health-url https://cybersarah-control-center-hmlc.onrender.com
 
 SSH_KEY=""
 SSH_HOST=""
 SSH_USER="root"
 LOCAL_ENV=""
 REMOTE_DIR="/opt/cybersarah-control-center"
-HEALTH_URL="https://app.cybersarah-ki.com"
+HEALTH_URL="https://cybersarah-control-center-hmlc.onrender.com"
 
 usage() {
   sed -n '1,38p' "$0"
@@ -31,7 +31,7 @@ Optionen:
   --env PATH          lokale production.env (erforderlich)
   --user USER         SSH-Benutzer, Standard: root
   --remote-dir PATH   Projektverzeichnis, Standard: /opt/cybersarah-control-center
-  --health-url URL    öffentliche Health-URL, Standard: https://app.cybersarah-ki.com
+  --health-url URL    öffentliche Health-URL, Standard: https://cybersarah-control-center-hmlc.onrender.com
   -h, --help          Hilfe anzeigen
 EOF
 }

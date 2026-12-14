@@ -15,7 +15,7 @@ Ueberwachte Quellen:
      Live-Scan/Analyse im Control Center gemeldet.
 
 ENV:
-  CYBERSARAH_API        Basis-URL (Default: https://app.cybersarah-ki.com)
+  CYBERSARAH_API        Basis-URL (Default: https://cybersarah-control-center-hmlc.onrender.com)
   RENDER_API_KEY        Render-API-Key fuer Log-Abfragen
   RENDER_SERVICE_ID     Render-Service-Id (Default: srv-dahjgllg1s2s73bf9u4g)
   ADMIN_EMAIL/PASSWORD  Admin-Zugang fuer tRPC-Admin-Mutationen (optional)
@@ -33,7 +33,7 @@ import time
 import urllib.error
 import urllib.request
 
-API_BASE = os.environ.get("CYBERSARAH_API", "https://app.cybersarah-ki.com").rstrip("/")
+API_BASE = os.environ.get("CYBERSARAH_API", "https://cybersarah-control-center-hmlc.onrender.com").rstrip("/")
 RENDER_API_KEY = os.environ.get("RENDER_API_KEY", "")
 RENDER_SERVICE_ID = os.environ.get("RENDER_SERVICE_ID", "srv-dahjgllg1s2s73bf9u4g")
 POLL_INTERVAL = int(os.environ.get("POLL_INTERVAL_SECONDS", "60"))

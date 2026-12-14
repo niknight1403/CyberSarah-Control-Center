@@ -1,7 +1,7 @@
 // Smoke-Test: wichtigster echter Nutzerfluss gegen das LIVE-Deploy.
 // Prueft Ready-Kette (App+DB), strukturierte Login-Antwort (Routing+DB+scrypt)
 // und die Web-Wurzel. Exit 0 = gruen, Exit 1 = rot.
-const BASE = process.env.SMOKE_BASE_URL || 'https://app.cybersarah-ki.com';
+const BASE = process.env.SMOKE_BASE_URL || 'https://cybersarah-control-center-hmlc.onrender.com';
 let failed = 0;
 const check = (name, ok, info = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${info ? ' — ' + info : ''}`);
@@ -11,6 +11,9 @@ const timeout = (ms) => AbortSignal.timeout(ms);
 
 const ready = await fetch(`${BASE}/api/ready`, { signal: timeout(30000) }).then((r) => r.json()).catch(() => null);
 check('Ready-Kette (App+DB)', !!ready?.ok && ready?.checks?.database === true, `ready=${ready?.ok} db=${ready?.checks?.database}`);
+
+check('Datenbankschema', ready?.checks?.schema?.ok === true);
+check('E-Mail-Konfiguration', ready?.checks?.email?.ok === true, ready?.checks?.email?.status ?? 'unbekannt');
 
 const login = await fetch(`${BASE}/api/trpc/account.login?batch=1`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: timeout(30000),

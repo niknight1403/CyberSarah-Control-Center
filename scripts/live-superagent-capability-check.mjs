@@ -15,7 +15,7 @@ import "dotenv/config";
  *      Workspace anlegen und per fs-Tools verifizieren — echter autonomer
  *      Lauf mit Planung, Tool-Calls und strukturierter Antwort)
  */
-const API_BASE = (process.env.LIVE_API_BASE_URL ?? "https://app.cybersarah-ki.com").replace(/\/$/, "");
+const API_BASE = (process.env.LIVE_API_BASE_URL ?? "https://cybersarah-control-center-hmlc.onrender.com").replace(/\/$/, "");
 const email = (process.env.ADMIN_EMAIL ?? "").trim().toLowerCase();
 const password = process.env.ADMIN_PASSWORD ?? "";
 

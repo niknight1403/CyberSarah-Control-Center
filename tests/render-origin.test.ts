@@ -23,3 +23,16 @@ it("preserves previews and deliberate custom origins", () => {
     expect(env).toEqual(original);
   }
 });
+
+it("keeps live diagnostics on the checkout origin by default", async () => {
+  const { readFile } = await import("node:fs/promises");
+  for (const script of [
+    "deploy-production-env.sh", "integration-audit.ts", "live-superagent-capability-check.mjs",
+    "self_heal_monitor.py", "smoke-live.mjs", "sprint379-e2e-smoke.mjs",
+    "uptime-alert-report.mjs", "web-export-smoke.mjs",
+  ]) {
+    const source = await readFile(new URL("../scripts/" + script, import.meta.url), "utf8");
+    expect(source, script).toContain(renderOrigin);
+    expect(source, script).not.toContain("https://app.cybersarah-ki.com");
+  }
+});
