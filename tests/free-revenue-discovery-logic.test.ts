@@ -151,6 +151,22 @@ describe("Free catalogue runtime regression", () => {
     expect(plan.candidates[0]).toMatchObject({ source: "affiliate-catalog", subject: product.slug, verdict: "integrate", evidenceComplete: true });
     expect(planFreeCatalogue([{ ...product, score: 0, commissionPercent: 1 }]).count).toBe(0);
   });
+  it("blocks discovery when the risk agent is blocked", async () => {
+    const transaction = vi.fn();
+    const where = vi.fn().mockReturnValue({ limit: async () => [{ key: "risk", status: "blocked" }] });
+    const select = vi.fn().mockReturnValue({ from: () => ({ where }) });
+    const spy = vi.spyOn(dbModule, "getDb").mockResolvedValue({ select, transaction } as never);
+    try {
+      await expect(runFreeRevenueDiscovery({ force: true })).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(select).toHaveBeenCalledTimes(1);
+      expect(transaction).not.toHaveBeenCalled();
+      const condition = where.mock.calls[0][0];
+      const { PgDialect } = await import("drizzle-orm/pg-core");
+      const compiled = new PgDialect().sqlToQuery(condition);
+      expect(compiled.params).toContain("risk");
+      expect(compiled.params).not.toContain("Risk");
+    } finally { spy.mockRestore(); }
+  });
   it("never opens a transaction or inserts during dry run, even with force", async () => {
     const transaction = vi.fn();
     const insert = vi.fn();
