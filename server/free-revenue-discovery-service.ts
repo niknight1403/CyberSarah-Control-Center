@@ -35,16 +35,12 @@ function jobDedupeKey(now: Date = new Date()): string {
   return `free-revenue-discovery:${todayKey(now)}`;
 }
 
-function errorMessage(error: any): string {
-  return error?.message ?? String(error);
-}
-
-/** Kill-Switch: Agent "Risk" mit Status blocked stoppt den Lauf (CONFLICT). */
+/** Kill-Switch: Agent "risk" mit Status blocked stoppt den Lauf (CONFLICT). */
 async function assertNotBlocked(db: any): Promise<void> {
   const rows = await db
     .select({ key: (agents as any).key, status: (agents as any).status })
     .from(agents)
-    .where(and(eq((agents as any).key, "Risk"), eq((agents as any).status, "blocked")))
+    .where(and(eq(agents.key, "risk"), eq(agents.status, "blocked")))
     .limit(1);
   if (rows.length > 0) {
     throw new TRPCError({
