@@ -144,7 +144,7 @@ describe("rankFreeRevenue", () => {
 import * as dbModule from "../server/db";
 
 describe("Free catalogue runtime regression", () => {
-  const product = { slug: "real-catalogue-item", title: "Catalogue item", score: 90, commissionPercent: 70, platform: "digistore24" };
+  const product = { slug: "real-catalogue-item", title: "Catalogue item", score: 100, commissionPercent: 80, platform: "digistore24" };
   it("uses a canonical source, a stable subject and a computed verdict", () => {
     const plan = planFreeCatalogue([product, { ...product, slug: "missing", commissionPercent: null }, { ...product, slug: "", score: 100 }]);
     expect(plan.count).toBe(1);
