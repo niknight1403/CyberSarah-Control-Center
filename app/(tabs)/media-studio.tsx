@@ -1,3 +1,6 @@
+import { useCallback } from "react";
+import { router, useFocusEffect } from "expo-router";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useIsFocused } from "expo-router";
 import { useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
@@ -24,6 +27,20 @@ export default function MediaStudioScreen() {
   const active = useIsFocused();
   const styles = useMemo(() => createStyles(), []);
   const [text, setText] = useState("");
+  useFocusEffect(useCallback(() => {
+    let cancelled = false;
+    void AsyncStorage.getItem("cybersarah.commerce.media-handoff.v1").then(async script => {
+      if (!script || cancelled) return;
+      if (script.length >= 10 && script.length <= 1200) {
+        setText(script);
+        setApproved(false); // Every imported video script needs fresh explicit rendering consent.
+        await AsyncStorage.removeItem("cybersarah.commerce.media-handoff.v1");
+      }
+    }).catch(() => {
+      // Only the optional handoff failed; manual renderer remains available.
+    });
+    return () => { cancelled = true; };
+  }, []));
   const [voice, setVoice] = useState<TtsVoice>("de-DE-KatjaNeural");
   const [approved, setApproved] = useState(false);
 
@@ -96,6 +113,7 @@ export default function MediaStudioScreen() {
           </GlassCard>
 
           <GlassCard accent="purple" style={styles.formCard}>
+            <Pressable accessibilityRole="button" onPress={() => router.push("/commerce-studio")}><Text style={styles.label}>Produktskript im Commerce Studio vorbereiten →</Text></Pressable>
             <Text style={styles.label}>QUELLTEXT (DEUTSCH, {text.trim().length}/1200 ZEICHEN)</Text>
             <TextInput
               style={styles.input}

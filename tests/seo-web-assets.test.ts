@@ -94,6 +94,7 @@ describe("Crawler-Dateien", () => {
       "https://cybersarah-control-center-hmlc.onrender.com/angebote",
       "https://cybersarah-control-center-hmlc.onrender.com/content-plan-cafe",
       "https://cybersarah-control-center-hmlc.onrender.com/landing",
+      "https://cybersarah-control-center-hmlc.onrender.com/persona-studio",
     ]);
     for (const entry of urls) {
       expect(entry).toContain("<loc>");

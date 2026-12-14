@@ -33,3 +33,30 @@ Das Konto zeigt Admins automatisch den nächsten Schritt aus der vorhandenen
 Tarifkonfiguration: Angebot konfigurieren, fehlende Preisanzeige beheben
 oder Kaufweg abnehmen und erst dann Reichweite aufbauen. Das legt keine
 Kampagnen, Rechnungen, Kontakte, Anzeigen oder bezahlten Dienste an.
+
+## Organischer Start für das KI-Influencer-Team
+
+**Produkt zuerst:** Starter verkauft zwölf Beiträge, vier KI-Bilder und einen
+Content-Plan pro Monat. Growth ist eine separate Kaufentscheidung, kein
+automatisches Upselling. Vor einer Veröffentlichung verantwortet der Betreiber
+Rechte, Kennzeichnung der synthetischen Inhalte und Freigabe. Keine fremden
+Stimmen, fremden Markenmotive oder nicht belegten Testimonials einsetzen.
+
+**Vorschlag für einen Beitrag im eigenen Kanal (nicht veröffentlicht):**
+„Drei KI-Persönlichkeiten, ein Briefing: Mira erklärt, Jules zeigt, Nika
+beantwortet die häufigste Frage. So entsteht aus einer Produktgeschichte eine
+erste Content-Serie. Auf der Angebotsseite siehst du die fiktive Arbeitsprobe
+und was im Starter-Paket enthalten ist:
+https://app.cybersarah-ki.com/ai-influenza“
+
+**Automatisierung ohne neue Ausgaben:** Interessenten wählen selbst Checkout
+oder Erstgespräch. Nur bestätigte Stripe-Zahlungen gelten als Umsatz und
+können Gastzugang auslösen. Der bestehende Agenten-Workflow darf intern
+vorbereiten. Versand oder externe Veröffentlichung erst nach Freigabe und
+nachgewiesenem Liefermaterial. Bei fehlender Zahlung, Kostenfreigabe,
+Lieferprüfung oder Provider-Zugang bleibt die Aktion stehen.
+
+**Nach sieben Tagen auswerten:** Reichweite im Veröffentlichungs-Kanal,
+gestartete Checkouts und tatsächlich bezahlte Bestellungen getrennt betrachten.
+Bei fehlenden Daten „unbekannt“ notieren; keine Identifikatoren oder neuen
+Tracker dafür einführen und keine Einnahmen aus Klicks hochrechnen.
