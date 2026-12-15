@@ -6,6 +6,13 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { deployPgPoolConfig, isRestrictedDrizzleJournalError, maskSecrets } from "../lib/render-deploy-logic.mjs";
 
+if (process.argv[2] === "--check-runtime-packaging" && process.argv.length === 3) {
+  const migrations = readMigrationFiles({ migrationsFolder: "drizzle" });
+  if (migrations.length === 0) throw new Error("Runtime-Migrationsjournal ist leer.");
+  console.log(`[db-migrate] Runtime-Verpackung verifiziert (${migrations.length} Migrationen).`);
+  process.exit(0);
+}
+
 const raw=(process.env.DATABASE_URL??"").trim();
 if(!/^postgres(?:ql)?:\/\//i.test(raw)){
   console.error("[db-migrate] DATABASE_URL fehlt oder ist kein PostgreSQL-URL.");

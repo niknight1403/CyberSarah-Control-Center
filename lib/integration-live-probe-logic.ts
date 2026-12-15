@@ -219,10 +219,20 @@ export function normalizeDnsTextValue(value: string): string {
 
 export function dnsRecordIsPresent(required: ResendRecord, liveValues: readonly string[]): boolean {
   if (liveValues.length === 0) return false;
+  // DKIM public keys are case-sensitive. DNS may split one TXT RR into
+  // adjacent quoted chunks; join their payloads, not distinct TXT answers.
+  if (required.type === "TXT" && required.record.toUpperCase() === "DKIM") {
+    const canonical = (value: string): string => {
+      const trimmed = value.trim();
+      if (!/^(?:"[^"\\]*"\s*)+$/.test(trimmed)) return trimmed;
+      return Array.from(trimmed.matchAll(/"([^"\\]*)"/g), (match) => match[1]).join("").trim();
+    };
+    const expected = canonical(required.value);
+    return expected !== "" && liveValues.some((value) => canonical(value) === expected);
+  }
   const wanted = normalizeDnsTextValue(required.value);
   if (wanted.length === 0) return true;
-  // Der praegnanteste Teil des Records reicht fuer "vorhanden" — Resend
-  // liefert bei DKIM einen sehr langen Schluessel, DNS chunkt ihn.
+  // Preserve the existing non-DKIM comparison.
   const probe = wanted.slice(0, 32);
   return liveValues.some((value) => normalizeDnsTextValue(value).includes(probe));
 }
