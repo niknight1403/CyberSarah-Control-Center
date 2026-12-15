@@ -158,7 +158,7 @@ path, package, mode = sys.argv[1:]
 welcome, toggle, submit, fields = (
     ("Willkommen zurück", "Noch kein Konto? Jetzt registrieren", "Anmelden", 2)
     if mode == "login" else
-    ("Konto erstellen", "Schon registriert? Zum Login", "Konto erstellen", 3)
+    ("Konto erstellen", "Schon registriert? Zum Login", "Konto erstellen und anmelden", 3)
 )
 nodes = [n for n in ET.parse(path).iter("node") if n.get("package") == package]
 
