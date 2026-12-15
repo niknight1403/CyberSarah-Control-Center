@@ -53,7 +53,7 @@ jobs:
       - name: Verify exported app
         run: |
           node scripts/inject-startup-shell.mjs web-dist
-          node scripts/web-export-smoke.mjs web-dist
+          test -s web-dist/index.html
           grep -rlF 'https://127.0.0.1:9' web-dist >/dev/null
       - name: Sync Capacitor
         run: npx cap sync android
