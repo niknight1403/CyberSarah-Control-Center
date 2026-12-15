@@ -358,8 +358,7 @@ elif step=="submit":
                            and n.get("enabled")=="true" and n.get("clickable")=="true")))
 elif step=="failed":
     one(lambda n:n.get("class")=="android.widget.Button" and n.get("text")=="Anmelden" and n.get("enabled")=="true")
-    error_messages={"failed to fetch","load failed","network request failed",
-                    "networkerror when attempting to fetch resource.","die anmeldung konnte nicht abgeschlossen werden."}
+    error_messages={"keine verbindung zum anmeldedienst. prüfe deine internetverbindung und versuche es erneut."}
     message=one(lambda n:n.get("class")=="android.widget.TextView"
                 and (n.get("text") or "").strip().lower() in error_messages)
     coordinates(message)

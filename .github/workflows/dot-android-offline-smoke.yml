@@ -40,6 +40,8 @@ jobs:
             android/gradle/wrapper/gradle-wrapper.properties
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+      - name: Verify the localized login transport error
+        run: npx --no-install vitest run tests/login-form-error.test.ts
       - name: Seed CSS interop cache
         run: |
           mkdir -p node_modules/react-native-css-interop/.cache
