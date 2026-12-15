@@ -17,7 +17,7 @@ adb logcat -b crash -c
 adb shell am start -W -n "$app/.MainActivity" | tee "$out/launch.txt"
 grep -Eq 'Status: ok' "$out/launch.txt"
 check_login() {
-  python3 - "$out/login.xml" "$app" <<'PY_CHECK'
+  python3 - "$1" "$app" "${2:-}" <<'PY_CHECK'
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -37,7 +37,10 @@ except (OSError, ET.ParseError):
     sys.exit(1)
 nodes = [n for n in root.iter("node") if n.get("package") == sys.argv[2] and visible(n)]
 edits = [n for n in nodes if n.get("class") == "android.widget.EditText" and n.get("enabled") == "true" and n.get("focusable") == "true"]
-assert any(n.get("password") == "false" for n in edits), "missing account input"
+accounts = [n for n in edits if n.get("password") == "false"]
+assert len(accounts) == 1, "expected one visible account input"
+if sys.argv[3]:
+    assert accounts[0].get("text") == sys.argv[3], "synthetic input did not remain visible"
 assert any(n.get("password") == "true" for n in edits), "missing masked password input"
 assert any(n.get("class") == "android.widget.Button" and n.get("text") == "Anmelden" and n.get("enabled") == "false" for n in nodes), "missing disabled empty-form submit button"
 print("PASS: focusable account field, masked password field, and disabled empty-form submit.")
@@ -50,7 +53,7 @@ for attempt in {1..18}; do
   if timeout 10 adb shell uiautomator dump /sdcard/cybersarah-ui.xml >/dev/null 2>&1; then
     adb exec-out cat /sdcard/cybersarah-ui.xml > "$out/login.xml" 2>/dev/null || true
   fi
-  if check_login > "$out/login-check.txt" 2>&1; then
+  if check_login "$out/login.xml" > "$out/login-check.txt" 2>&1; then
     found=1
     break
   fi
@@ -65,3 +68,81 @@ if [[ "$found" != 1 ]]; then
 fi
 cat "$out/login-check.txt"
 echo 'PASS: fresh offline APK displayed its unauthenticated password sign-in form.'
+
+# Run the same offline app at a nominal 320dp with Android's font scale set to 1.5.
+adb shell am force-stop "$app"
+adb shell wm size 960x1920
+adb shell wm density 480
+adb shell settings put system font_scale 1.5
+adb shell wm size | tr -d '\r' | tee "$out/narrow-size.txt" | grep -Fxq 'Override size: 960x1920'
+adb shell wm density | tr -d '\r' | tee "$out/narrow-density.txt" | grep -Fxq 'Override density: 480'
+adb shell settings get system font_scale | tr -d '\r' | tee "$out/narrow-font-scale.txt" | grep -Fxq 1.5
+adb shell am start -W -n "$app/.MainActivity" | tee "$out/narrow-launch.txt"
+grep -Eq 'Status: ok' "$out/narrow-launch.txt"
+capture_accessibility() {
+  : > "$1"
+  if timeout 10 adb shell uiautomator dump /sdcard/cybersarah-ui.xml >/dev/null 2>&1; then
+    adb exec-out cat /sdcard/cybersarah-ui.xml > "$1" 2>/dev/null || true
+  fi
+}
+verify_fit() {
+  python3 - "$1" "$app" <<'PY_FIT'
+import re
+import sys
+import xml.etree.ElementTree as ET
+nodes = [n for n in ET.parse(sys.argv[1]).iter("node") if n.get("package")==sys.argv[2]]
+root = next(n for n in nodes if n.get("class") == "android.webkit.WebView")
+def bounds(n):
+    return tuple(map(int, re.findall(r"\d+", n.get("bounds", ""))))
+l,t,r,b = bounds(root)
+assert 0 <= l < r <= 960 and 0 <= t < b <= 1920
+controls = [n for n in nodes if n.get("class") == "android.widget.EditText" or
+    (n.get("text") == "Anmelden" and n.get("class") == "android.widget.Button")]
+assert len(controls)==3
+for control in controls:
+    x,y,x2,y2 = bounds(control)
+    assert l <= x < x2 <= r and t <= y < y2 <= b, "control extends beyond the visible WebView"
+    assert x2-x >= 144 and y2-y >= 132, "control smaller than 48 by 44dp at this emulator density"
+PY_FIT
+}
+found=0
+for attempt in {1..12}; do
+  capture_accessibility "$out/narrow-login.xml"
+  if check_login "$out/narrow-login.xml" > "$out/narrow-login-check.txt" 2>&1; then
+    found=1
+    break
+  fi
+  sleep 2
+done
+[[ "$found" == 1 ]] || { cat "$out/narrow-login-check.txt" >&2; exit 1; }
+adb exec-out screencap -p > "$out/narrow-login.png"
+verify_fit "$out/narrow-login.xml"
+read -r x y < <(python3 - "$out/narrow-login.xml" "$app" <<'PY_FIELD'
+import re,sys,xml.etree.ElementTree as ET
+n=next(n for n in ET.parse(sys.argv[1]).iter("node") if n.get("package")==sys.argv[2] and
+       n.get("class")=="android.widget.EditText" and n.get("password")=="false")
+x,y,r,b=map(int,re.findall(r"\d+",n.attrib["bounds"]))
+print((x+r)//2,(y+b)//2)
+PY_FIELD
+)
+# No password and no submit tap. This deliberately does not attempt authentication.
+adb shell input tap "$x" "$y"
+adb shell input text invalid-local-test
+adb shell input keyevent KEYCODE_BACK
+found=0
+for attempt in {1..8}; do
+  capture_accessibility "$out/narrow-input.xml"
+  if check_login "$out/narrow-input.xml" invalid-local-test > "$out/narrow-input-check.txt" 2>&1; then
+    found=1
+    break
+  fi
+  sleep 2
+done
+[[ "$found" == 1 ]] || { cat "$out/narrow-input-check.txt" >&2; exit 1; }
+adb exec-out screencap -p > "$out/narrow-input.png"
+adb shell settings get global airplane_mode_on | tr -d '\r' | grep -Fxq 1
+adb shell settings get global wifi_on | tr -d '\r' | grep -Fxq 0
+adb logcat -b crash -d > "$out/narrow-crash.txt"
+! grep -Fq "$app" "$out/narrow-crash.txt"
+adb shell pidof "$app" >/dev/null
+echo 'PASS: 320dp / configured large font, intact login controls and synthetic input; no submit or authentication.' | tee "$out/narrow-summary.txt"
