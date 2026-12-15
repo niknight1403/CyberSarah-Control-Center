@@ -49,6 +49,10 @@ jobs:
             /lib/free-revenue-discovery-logic.ts
             /lib/hub-draft-coverage-logic.ts
             /scripts/test-free-revenue-discovery-postgres.ts
+            /lib/influencer-persona-logic.ts
+            /lib/draft-engine-logic.ts
+            /drizzle/creator-commercial-drafts-schema.ts
+            /lib/content-evidence-review.ts
       - uses: actions/setup-node@v4
         with:
           node-version: 22

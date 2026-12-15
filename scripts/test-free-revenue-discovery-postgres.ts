@@ -39,12 +39,19 @@ async function main() {
   const rejection = pair.find(x=>x.status==="rejected");
   assert.match(String(rejection?.reason),/already ran today/);
   assert.deepEqual(await counts(),{drafts:4,offers:4,jobs:1,events:4});
+  const receipt = async () => (await pool.query(
+    "SELECT result FROM revenue_jobs WHERE kind = 'free_revenue_discovery'"
+  )).rows[0]?.result;
+  const before = await receipt();
+  assert.equal(before?.created?.drafts, 4);
   const forced = await runFreeRevenueDiscovery({force:true});
   assert.deepEqual(forced.created,{drafts:0,offers:0,events:0,job:0});
   assert.deepEqual(await counts(),{drafts:4,offers:4,jobs:1,events:4});
   const rows = await listFreeRevenueDrafts();
   assert.ok(rows.every(row=>row.status==="pending" && row.dedupeKey?.startsWith("discovery:free:")));
   console.log("PASS real isolated PostgreSQL: kill switch, zero dry-run writes, rollback, concurrent slot, four drafts, forced dedupe");
+  assert.deepEqual(await receipt(), before, "REGRESSION: forced no-op replay must preserve the prior persisted receipt");
+  console.log("PASS forced retry preserves persisted receipt totals");
 }
 main().then(()=>pool.end()).catch(async (err: unknown)=>{
   await pool.end();
