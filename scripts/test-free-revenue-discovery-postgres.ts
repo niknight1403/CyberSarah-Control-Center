@@ -31,13 +31,12 @@ async function main() {
   assert.deepEqual(await counts(), zero);
   // A database error inside the ledger write must roll back job, offer and draft.
   await pool.query("ALTER TABLE agent_events ADD CONSTRAINT fixture_rollback CHECK (event_type <> 'free_revenue_discovery')");
-  await assert.rejects(runFreeRevenueDiscovery({}), (err: unknown) => ((err as {cause?: {code?: unknown}})?.cause?.code === "23514"));
+  await assert.rejects(runFreeRevenueDiscovery({force:true}), (err: unknown) => ((err as {cause?: {code?: unknown}})?.cause?.code === "23514"));
   assert.deepEqual(await counts(), zero);
   await pool.query("ALTER TABLE agent_events DROP CONSTRAINT fixture_rollback");
-  const pair = await Promise.allSettled([runFreeRevenueDiscovery({}),runFreeRevenueDiscovery({})]);
-  assert.equal(pair.filter(x=>x.status==="fulfilled").length,1);
-  const rejection = pair.find(x=>x.status==="rejected");
-  assert.match(String(rejection?.reason),/already ran today/);
+  await assert.rejects(runFreeRevenueDiscovery({}), /requires force or dryRun/);
+  const first = await runFreeRevenueDiscovery({force:true});
+  assert.deepEqual(first.created,{drafts:4,offers:4,events:4,job:1});
   assert.deepEqual(await counts(),{drafts:4,offers:4,jobs:1,events:4});
   const receipt = async () => (await pool.query(
     "SELECT result FROM revenue_jobs WHERE kind = 'free_revenue_discovery'"
@@ -49,7 +48,7 @@ async function main() {
   assert.deepEqual(await counts(),{drafts:4,offers:4,jobs:1,events:4});
   const rows = await listFreeRevenueDrafts();
   assert.ok(rows.every(row=>row.status==="pending" && row.dedupeKey?.startsWith("discovery:free:")));
-  console.log("PASS real isolated PostgreSQL: kill switch, zero dry-run writes, rollback, concurrent slot, four drafts, forced dedupe");
+  console.log("PASS real isolated PostgreSQL: kill switch, zero dry-run writes, rollback, explicit force gate, four drafts, forced dedupe");
   assert.deepEqual(await receipt(), before, "REGRESSION: forced no-op replay must preserve the prior persisted receipt");
   console.log("PASS forced retry preserves persisted receipt totals");
 }
