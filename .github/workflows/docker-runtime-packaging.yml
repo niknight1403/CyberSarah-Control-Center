@@ -39,3 +39,34 @@ jobs:
           output="$(timeout 20 docker run --rm --network none cybersarah-runtime-check 2>&1)" || code=$?
           test "$code" = 2
           grep -Fq 'DATABASE_URL fehlt oder ist kein PostgreSQL-URL.' <<<"$output"
+      - name: Start the actual production command against an isolated synthetic database
+        shell: bash
+        run: |
+          set -euo pipefail
+          network="cybersarah-proof-${GITHUB_RUN_ID}"
+          db="cybersarah-proof-db-${GITHUB_RUN_ID}"
+          app="cybersarah-proof-app-${GITHUB_RUN_ID}"
+          trap 'docker rm -f "$app" "$db" >/dev/null 2>&1 || true; docker network rm "$network" >/dev/null 2>&1 || true' EXIT
+          docker network create --internal "$network" >/dev/null
+          docker run -d --name "$db" --network "$network" \
+            -e POSTGRES_DB=packaging_fixture -e POSTGRES_USER=fixture -e POSTGRES_PASSWORD=fixture-only \
+            postgres:16-bookworm >/dev/null
+          for i in {1..30}; do
+            docker exec "$db" pg_isready -h 127.0.0.1 -U fixture -d packaging_fixture && break
+            sleep 2
+          done
+          docker exec "$db" pg_isready -h 127.0.0.1 -U fixture -d packaging_fixture >/dev/null
+          docker run -d --name "$app" --network "$network" \
+            -e "DATABASE_URL=postgresql://fixture:fixture-only@${db}:5432/packaging_fixture?sslmode=disable" \
+            -e JWT_SECRET=isolated-ci-fixture-only-not-a-production-credential \
+            --env OUTREACH_LIVE=0 cybersarah-runtime-check >/dev/null
+          for i in {1..40}; do
+            if docker exec "$app" node -e 'fetch("http://127.0.0.1:8000/api/health", {signal: AbortSignal.timeout(2000)}).then(async r=>{if(!r.ok||(await r.json()).ok!==true)process.exit(1)}).catch(()=>process.exit(1))' >/dev/null 2>&1; then
+              echo "Actual production command migrated synthetic PostgreSQL and HTTP /api/health returned ok=true."
+              exit 0
+            fi
+            test "$(docker inspect -f '{{.State.Running}}' "$app")" = true || break
+            sleep 2
+          done
+          docker logs --tail 35 "$app" >&2
+          exit 1
