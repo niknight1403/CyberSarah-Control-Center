@@ -9,8 +9,32 @@ printf '%s\n' "$GITHUB_SHA" > "$out/tested-revision.txt"
 adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable
 adb shell svc data disable
-adb shell settings get global airplane_mode_on | tr -d '\r' | tee "$out/airplane-mode.txt" | grep -Fxq 1
-adb shell settings get global wifi_on | tr -d '\r' | tee "$out/wifi-on.txt" | grep -Fxq 0
+isolation_observed() {
+  local prefix="$1" airplane persisted radio routes
+  airplane="$(timeout 10 adb shell settings get global airplane_mode_on | tr -d '\r')" || return 1
+  persisted="$(timeout 10 adb shell settings get global wifi_on | tr -d '\r')" || return 1
+  radio="$(timeout 10 adb shell cmd wifi status | tr -d '\r')" || return 1
+  routes="$(timeout 10 adb shell dumpsys connectivity | tr -d '\r' | awk '/^Active default network: / { print }')" || return 1
+  printf '%s\n' "$airplane" > "$out/${prefix}airplane-mode.txt"
+  printf '%s\n' "$persisted" > "$out/${prefix}wifi-on.txt"
+  printf '%s\n' "$radio" | awk '/^Wifi is / { print }' > "$out/${prefix}wifi-service.txt"
+  printf '%s\n' "$routes" > "$out/${prefix}default-network.txt"
+  # AOSP uses 3 for Wi-Fi disabled due to airplane mode. The service and
+  # connectivity checks are independently required, not inferred from that flag.
+  [[ "$airplane" == 1 && ( "$persisted" == 0 || "$persisted" == 3 ) ]] &&
+    grep -Fxq 'Wifi is disabled' "$out/${prefix}wifi-service.txt" &&
+    [[ "$routes" == 'Active default network: none' ]]
+}
+wait_for_isolation() {
+  local prefix="$1" i
+  for i in {1..12}; do
+    if isolation_observed "$prefix"; then return 0; fi
+    sleep 1
+  done
+  echo 'Emulator isolation not verified: airplane mode, Wi-Fi service or default network check failed.' >&2
+  return 1
+}
+wait_for_isolation ''
 adb install "$apk"
 adb shell pm clear "$app" | grep -Fxq Success
 adb logcat -b crash -c
@@ -186,8 +210,7 @@ for attempt in {1..8}; do
 done
 [[ "$found" == 1 ]] || { cat "$out/narrow-input-check.txt" >&2; exit 1; }
 adb exec-out screencap -p > "$out/narrow-input.png"
-adb shell settings get global airplane_mode_on | tr -d '\r' | grep -Fxq 1
-adb shell settings get global wifi_on | tr -d '\r' | grep -Fxq 0
+wait_for_isolation 'narrow-'
 adb logcat -b crash -d > "$out/narrow-crash.txt"
 ! grep -Fq "$app" "$out/narrow-crash.txt"
 adb shell pidof "$app" >/dev/null
