@@ -136,8 +136,13 @@ export async function runFreeRevenueDiscovery(input?: {
       });
       result.created.events += 1;
     }
-    await tx.update(revenueJobs).set({ status: "completed", updatedAt: new Date(),
-      result: { created: result.created, summary: plan.summary } }).where(eq(revenueJobs.dedupeKey, jobKey));
+    // Only the transaction that claimed the daily job owns its receipt.
+    // Forced replays can still create independently deduplicated drafts, but
+    // must not replace the original completion receipt with replay deltas.
+    if (claimed.length > 0) {
+      await tx.update(revenueJobs).set({ status: "completed", updatedAt: new Date(),
+        result: { created: result.created, summary: plan.summary } }).where(eq(revenueJobs.id, claimed[0].id));
+    }
     return result;
   });
 }

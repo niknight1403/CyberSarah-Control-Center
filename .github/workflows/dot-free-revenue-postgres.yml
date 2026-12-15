@@ -62,5 +62,5 @@ jobs:
           test "$DATABASE_URL" = 'postgresql://postgres:local_fixture_only@127.0.0.1:15479/cs_discovery_ci?sslmode=disable'
           npx --no-install drizzle-kit generate
           npx --no-install drizzle-kit migrate
-      - name: Run real PostgreSQL assertions
+      - name: Run real PostgreSQL assertions, including receipt preservation
         run: npx --no-install tsx scripts/test-free-revenue-discovery-postgres.ts
