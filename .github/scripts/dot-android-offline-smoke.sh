@@ -77,10 +77,41 @@ assert any(n.get("class") == "android.widget.Button" and n.get("text") == "Anmel
 print("PASS: focusable account field, masked password field, and disabled empty-form submit.")
 PY_CHECK
 }
+# A disposable emulator can display a system ANR for its launcher over this
+# app. Recover once, only for that exact owned emulator launcher. App ANRs
+# or any other dialog are not dismissed and cannot pass the original checks.
+launcher_anr() {
+  python3 - "$1" <<'PY_LAUNCHER'
+import sys
+import xml.etree.ElementTree as ET
+try:
+    nodes = list(ET.parse(sys.argv[1]).iter("node"))
+except (OSError, ET.ParseError):
+    sys.exit(1)
+def has(text, kind):
+    return any(n.get("package") == "android" and n.get("class") == kind
+               and n.get("text") == text for n in nodes)
+sys.exit(not (has("Pixel Launcher isn't responding", "android.widget.TextView")
+              and has("Close app", "android.widget.Button")
+              and has("Wait", "android.widget.Button")))
+PY_LAUNCHER
+}
+launcher_recovered=0
+recover_launcher_once() {
+  local xml="$1"
+  if [[ "$launcher_recovered" == 0 ]] && launcher_anr "$xml"; then
+    cp "$xml" "$out/emulator-launcher-anr.xml"
+    adb shell am force-stop com.google.android.apps.nexuslauncher
+    adb shell am start -W -n "$app/.MainActivity" | tee "$out/launcher-recovery.txt"
+    grep -Eq 'Status: ok' "$out/launcher-recovery.txt"
+    launcher_recovered=1
+  fi
+}
 found=0
 for attempt in {1..18}; do
   adb exec-out screencap -p > "$out/login.png"
   : > "$out/login.xml"
+  adb shell rm -f /sdcard/cybersarah-ui.xml
   if timeout 10 adb shell uiautomator dump /sdcard/cybersarah-ui.xml >/dev/null 2>&1; then
     adb exec-out cat /sdcard/cybersarah-ui.xml > "$out/login.xml" 2>/dev/null || true
   fi
@@ -88,6 +119,7 @@ for attempt in {1..18}; do
     found=1
     break
   fi
+  recover_launcher_once "$out/login.xml"
   sleep 3
 done
 adb logcat -b crash -d > "$out/crash.txt"
@@ -126,6 +158,7 @@ for attempt in {1..12}; do
     default_ready=1
     break
   fi
+  recover_launcher_once "$out/narrow-default-font.xml"
   sleep 2
 done
 [[ "$default_ready" == 1 ]] || { cat "$out/narrow-default-check.txt" >&2; exit 1; }
@@ -162,6 +195,7 @@ for attempt in {1..12}; do
     found=1
     break
   fi
+  recover_launcher_once "$out/narrow-login.xml"
   sleep 2
 done
 [[ "$found" == 1 ]] || { cat "$out/narrow-login-check.txt" >&2; exit 1; }
