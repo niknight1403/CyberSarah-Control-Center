@@ -6,6 +6,11 @@ app=com.cybersarah.controlcenter
 apk=android/app/build/outputs/apk/debug/app-debug.apk
 sha256sum "$apk" | cut -d' ' -f1 > "$out/apk-sha256.txt"
 printf '%s\n' "$GITHUB_SHA" > "$out/tested-revision.txt"
+# Change only this disposable emulator. On Android 15, Wi-Fi can otherwise
+# be toggled back on while the airplane-mode flag still reads 1.
+adb shell settings put global airplane_mode_radios cell,bluetooth,wifi,nfc,wimax
+adb shell settings put global airplane_mode_toggleable_radios bluetooth
+adb shell settings get global airplane_mode_toggleable_radios | tr -d '\r' | tee "$out/airplane-toggleable-radios.txt" | grep -Fxq bluetooth
 adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable
 adb shell svc data disable
@@ -130,6 +135,7 @@ if [[ "$found" != 1 ]]; then
   exit 1
 fi
 cat "$out/login-check.txt"
+wait_for_isolation 'standard-after-'
 echo 'PASS: fresh offline APK displayed its unauthenticated password sign-in form.'
 
 capture_accessibility() {
@@ -147,6 +153,7 @@ adb shell wm size 960x1920
 adb shell wm density 480
 adb shell wm size | tr -d '\r' | tee "$out/narrow-size.txt" | grep -Fxq 'Override size: 960x1920'
 adb shell wm density | tr -d '\r' | tee "$out/narrow-density.txt" | grep -Fxq 'Override density: 480'
+wait_for_isolation 'narrow-default-before-'
 adb shell settings put system font_scale 1.0
 adb shell settings get system font_scale | tr -d '\r' | tee "$out/narrow-default-font-scale.txt" | grep -Fxq 1.0
 adb shell am start -W -n "$app/.MainActivity" | tee "$out/narrow-default-launch.txt"
@@ -164,6 +171,7 @@ done
 [[ "$default_ready" == 1 ]] || { cat "$out/narrow-default-check.txt" >&2; exit 1; }
 adb exec-out screencap -p > "$out/narrow-default-font.png"
 adb shell am force-stop "$app"
+wait_for_isolation 'narrow-large-before-'
 adb shell settings put system font_scale 1.5
 adb shell settings get system font_scale | tr -d '\r' | tee "$out/narrow-font-scale.txt" | grep -Fxq 1.5
 adb shell am start -W -n "$app/.MainActivity" | tee "$out/narrow-launch.txt"
@@ -229,6 +237,7 @@ x,y,r,b=map(int,re.findall(r"\d+",n.attrib["bounds"]))
 print((x+r)//2,(y+b)//2)
 PY_FIELD
 )
+wait_for_isolation 'narrow-input-before-'
 # No password and no submit tap. This deliberately does not attempt authentication.
 adb shell input tap "$x" "$y"
 adb shell input text invalid-local-test
