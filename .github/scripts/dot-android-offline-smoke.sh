@@ -17,7 +17,7 @@ adb logcat -b crash -c
 adb shell am start -W -n "$app/.MainActivity" | tee "$out/launch.txt"
 grep -Eq 'Status: ok' "$out/launch.txt"
 check_login() {
-  python3 - "$1" "$app" "${2:-}" <<'PY_CHECK'
+  python3 - "$1" "$app" "${2:-}" "${3:-}" <<'PY_CHECK'
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -36,6 +36,13 @@ try:
 except (OSError, ET.ParseError):
     sys.exit(1)
 nodes = [n for n in root.iter("node") if n.get("package") == sys.argv[2] and visible(n)]
+if sys.argv[4]:
+    view = next((n for n in nodes if n.get("class") == "android.webkit.WebView"), None)
+    if view is None:
+        sys.exit("No visible app WebView yet.")
+    left, top, right, bottom = map(int, re.findall(r"\d+", view.get("bounds", "")))
+    if left != 0 or right != int(sys.argv[4]) or not 0 <= top < bottom <= 1920:
+        sys.exit(f"UI geometry still settling: {left},{top},{right},{bottom}.")
 edits = [n for n in nodes if n.get("class") == "android.widget.EditText" and n.get("enabled") == "true" and n.get("focusable") == "true"]
 accounts = [n for n in edits if n.get("password") == "false"]
 assert len(accounts) == 1, "expected one visible account input"
@@ -70,9 +77,12 @@ cat "$out/login-check.txt"
 echo 'PASS: fresh offline APK displayed its unauthenticated password sign-in form.'
 
 capture_accessibility() {
+  local remote="/data/local/tmp/cs-$(basename -- "$1")"
   : > "$1"
-  if timeout 10 adb shell uiautomator dump /sdcard/cybersarah-ui.xml >/dev/null 2>&1; then
-    adb exec-out cat /sdcard/cybersarah-ui.xml > "$1" 2>/dev/null || true
+  # A failed dump can leave an older XML on-device. Use a fresh, phase-specific file.
+  adb shell rm -f "$remote"
+  if timeout 10 adb shell uiautomator dump "$remote" >> "$out/narrow-ui-dump.log" 2>&1; then
+    adb exec-out cat "$remote" > "$1" 2>/dev/null || true
   fi
 }
 # Hold geometry and density fixed for both font-scale checks.
@@ -88,7 +98,7 @@ grep -Eq 'Status: ok' "$out/narrow-default-launch.txt"
 default_ready=0
 for attempt in {1..12}; do
   capture_accessibility "$out/narrow-default-font.xml"
-  if check_login "$out/narrow-default-font.xml" > "$out/narrow-default-check.txt" 2>&1; then
+  if check_login "$out/narrow-default-font.xml" "" 960 > "$out/narrow-default-check.txt" 2>&1; then
     default_ready=1
     break
   fi
@@ -124,7 +134,7 @@ PY_FIT
 found=0
 for attempt in {1..12}; do
   capture_accessibility "$out/narrow-login.xml"
-  if check_login "$out/narrow-login.xml" > "$out/narrow-login-check.txt" 2>&1; then
+  if check_login "$out/narrow-login.xml" "" 960 > "$out/narrow-login-check.txt" 2>&1; then
     found=1
     break
   fi
@@ -168,7 +178,7 @@ adb shell input keyevent KEYCODE_BACK
 found=0
 for attempt in {1..8}; do
   capture_accessibility "$out/narrow-input.xml"
-  if check_login "$out/narrow-input.xml" invalid-local-test > "$out/narrow-input-check.txt" 2>&1; then
+  if check_login "$out/narrow-input.xml" invalid-local-test 960 > "$out/narrow-input-check.txt" 2>&1; then
     found=1
     break
   fi
