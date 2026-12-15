@@ -69,22 +69,38 @@ fi
 cat "$out/login-check.txt"
 echo 'PASS: fresh offline APK displayed its unauthenticated password sign-in form.'
 
-# Run the same offline app at a nominal 320dp with Android's font scale set to 1.5.
-adb shell am force-stop "$app"
-adb shell wm size 960x1920
-adb shell wm density 480
-adb shell settings put system font_scale 1.5
-adb shell wm size | tr -d '\r' | tee "$out/narrow-size.txt" | grep -Fxq 'Override size: 960x1920'
-adb shell wm density | tr -d '\r' | tee "$out/narrow-density.txt" | grep -Fxq 'Override density: 480'
-adb shell settings get system font_scale | tr -d '\r' | tee "$out/narrow-font-scale.txt" | grep -Fxq 1.5
-adb shell am start -W -n "$app/.MainActivity" | tee "$out/narrow-launch.txt"
-grep -Eq 'Status: ok' "$out/narrow-launch.txt"
 capture_accessibility() {
   : > "$1"
   if timeout 10 adb shell uiautomator dump /sdcard/cybersarah-ui.xml >/dev/null 2>&1; then
     adb exec-out cat /sdcard/cybersarah-ui.xml > "$1" 2>/dev/null || true
   fi
 }
+# Hold geometry and density fixed for both font-scale checks.
+adb shell am force-stop "$app"
+adb shell wm size 960x1920
+adb shell wm density 480
+adb shell wm size | tr -d '\r' | tee "$out/narrow-size.txt" | grep -Fxq 'Override size: 960x1920'
+adb shell wm density | tr -d '\r' | tee "$out/narrow-density.txt" | grep -Fxq 'Override density: 480'
+adb shell settings put system font_scale 1.0
+adb shell settings get system font_scale | tr -d '\r' | tee "$out/narrow-default-font-scale.txt" | grep -Fxq 1.0
+adb shell am start -W -n "$app/.MainActivity" | tee "$out/narrow-default-launch.txt"
+grep -Eq 'Status: ok' "$out/narrow-default-launch.txt"
+default_ready=0
+for attempt in {1..12}; do
+  capture_accessibility "$out/narrow-default-font.xml"
+  if check_login "$out/narrow-default-font.xml" > "$out/narrow-default-check.txt" 2>&1; then
+    default_ready=1
+    break
+  fi
+  sleep 2
+done
+[[ "$default_ready" == 1 ]] || { cat "$out/narrow-default-check.txt" >&2; exit 1; }
+adb exec-out screencap -p > "$out/narrow-default-font.png"
+adb shell am force-stop "$app"
+adb shell settings put system font_scale 1.5
+adb shell settings get system font_scale | tr -d '\r' | tee "$out/narrow-font-scale.txt" | grep -Fxq 1.5
+adb shell am start -W -n "$app/.MainActivity" | tee "$out/narrow-launch.txt"
+grep -Eq 'Status: ok' "$out/narrow-launch.txt"
 verify_fit() {
   python3 - "$1" "$app" <<'PY_FIT'
 import re
@@ -116,7 +132,27 @@ for attempt in {1..12}; do
 done
 [[ "$found" == 1 ]] || { cat "$out/narrow-login-check.txt" >&2; exit 1; }
 adb exec-out screencap -p > "$out/narrow-login.png"
+verify_fit "$out/narrow-default-font.xml"
 verify_fit "$out/narrow-login.xml"
+python3 - "$out/narrow-default-font.xml" "$out/narrow-login.xml" "$app" > "$out/narrow-font-comparison.json" <<'PY_COMPARE'
+import json
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+def heading_height(path):
+    nodes = [n for n in ET.parse(path).iter("node") if n.get("package")==sys.argv[3]
+             and n.get("class")=="android.widget.TextView" and n.get("text")=="Willkommen zurück"]
+    assert len(nodes)==1, "expected one welcome heading"
+    x,y,r,b = map(int, re.findall(r"\d+", nodes[0].get("bounds","")))
+    assert 0 <= x < r <= 960 and 0 <= y < b <= 1920
+    return b-y
+
+default, large = map(heading_height, sys.argv[1:3])
+print(json.dumps({"screen_width_px":960, "density_dpi":480, "default_scale":1.0, "large_scale":1.5,
+                  "heading_accessibility_bounds_default_px":default, "heading_accessibility_bounds_large_px":large}))
+assert large >= default * 1.15, "heading bounds did not grow at this fixed screen geometry"
+PY_COMPARE
 read -r x y < <(python3 - "$out/narrow-login.xml" "$app" <<'PY_FIELD'
 import re,sys,xml.etree.ElementTree as ET
 n=next(n for n in ET.parse(sys.argv[1]).iter("node") if n.get("package")==sys.argv[2] and
