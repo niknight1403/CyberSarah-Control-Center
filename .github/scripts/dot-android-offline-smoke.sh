@@ -147,6 +147,68 @@ capture_accessibility() {
     adb exec-out cat "$remote" > "$1" 2>/dev/null || true
   fi
 }
+# Exercise only the two unauthenticated mode switches, never the submit buttons.
+mode_switch_coordinates() {
+  python3 - "$1" "$app" "$2" <<'PY_SWITCH'
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+path, package, mode = sys.argv[1:]
+welcome, toggle, submit, fields = (
+    ("Willkommen zurück", "Noch kein Konto? Jetzt registrieren", "Anmelden", 2)
+    if mode == "login" else
+    ("Konto erstellen", "Schon registriert? Zum Login", "Konto erstellen", 3)
+)
+nodes = [n for n in ET.parse(path).iter("node") if n.get("package") == package]
+
+def bounds(node):
+    x, y, r, b = map(int, re.findall(r"\d+", node.get("bounds", "")))
+    assert 0 <= x < r <= 1080 and 0 <= y < b <= 2400
+    return x, y, r, b
+
+def select(kind, label, active):
+    values = [n for n in nodes if n.get("class") == kind and
+              label in (n.get("text"), n.get("content-desc")) and n.get("enabled") == active]
+    assert len(values) == 1, (kind, label, len(values))
+    bounds(values[0])
+    return values[0]
+
+select("android.widget.TextView", welcome, "true")
+select("android.widget.Button", submit, "false")
+edits = [n for n in nodes if n.get("class") == "android.widget.EditText" and n.get("enabled") == "true"]
+assert len(edits) == fields and sum(n.get("password") == "true" for n in edits) == 1
+assert all(not n.get("text") for n in edits)
+button = select("android.widget.Button", toggle, "true")
+assert button.get("clickable") == "true"
+x, y, r, b = bounds(button)
+print((x+r)//2, (y+b)//2)
+PY_SWITCH
+}
+wait_for_mode_switch() {
+  local name="$1" mode="$2" attempt
+  for attempt in {1..10}; do
+    capture_accessibility "$out/$name.xml"
+    if mode_switch_coordinates "$out/$name.xml" "$mode" > "$out/$name-coordinates.txt" 2> "$out/$name-check.txt"; then
+      adb exec-out screencap -p > "$out/$name.png"
+      return 0
+    fi
+    sleep 2
+  done
+  cat "$out/$name-check.txt" >&2
+  return 1
+}
+wait_for_mode_switch navigation-login login
+read -r open_x open_y < "$out/navigation-login-coordinates.txt"
+adb shell input tap "$open_x" "$open_y"
+wait_for_mode_switch navigation-register register
+read -r back_x back_y < "$out/navigation-register-coordinates.txt"
+adb shell input tap "$back_x" "$back_y"
+wait_for_mode_switch navigation-return login
+wait_for_isolation 'navigation-after-'
+adb logcat -b crash -d > "$out/navigation-crash.txt"
+! grep -Fq "$app" "$out/navigation-crash.txt"
+echo 'PASS: offline login → registration form → login; both submits disabled, no credentials or submission.' | tee "$out/navigation-summary.txt"
 # Hold geometry and density fixed for both font-scale checks.
 adb shell am force-stop "$app"
 adb shell wm size 960x1920
