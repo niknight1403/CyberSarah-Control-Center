@@ -1,0 +1,99 @@
+name: CyberSarah Android offline debug smoke
+on:
+  push:
+    branches: [dot/cs-android-offline-smoke]
+    paths:
+      - .github/workflows/dot-android-offline-smoke.yml
+      - .github/scripts/dot-android-offline-smoke.sh
+
+permissions:
+  contents: read
+
+jobs:
+  android-debug:
+    name: Fresh install, offline login UI, crash check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/secrets-backup.tar.gz.gpg
+            !/android/app/debug.keystore
+            !/modules/revenue-os/*DB-Backup*.sql
+            !/modules/revenue-os/*db-backup*.tar.gz
+            !/modules/revenue-os/android/app/*.keystore
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle*
+            android/gradle/wrapper/gradle-wrapper.properties
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Seed CSS interop cache
+        run: |
+          mkdir -p node_modules/react-native-css-interop/.cache
+          touch node_modules/react-native-css-interop/.cache/web.css
+      - name: Export app for Android wrapper
+        env:
+          EXPO_USE_METRO_WORKSPACE_ROOT: '1'
+          EXPO_PUBLIC_API_BASE_URL: https://127.0.0.1:9
+          EXPO_PUBLIC_APP_VARIANT: development
+        run: npx expo export -p web --output-dir web-dist
+      - name: Verify exported app
+        run: |
+          node scripts/inject-startup-shell.mjs web-dist
+          node scripts/web-export-smoke.mjs web-dist
+          grep -rlF 'https://127.0.0.1:9' web-dist >/dev/null
+      - name: Sync Capacitor
+        run: npx cap sync android
+      - name: Build debug APK
+        run: |
+          chmod +x android/gradlew
+          cd android
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/cybersarah-gradle.log; then
+              exit 0
+            fi
+            if ! grep -Eq 'Received status code 429 from server|Received status code 503 from server' /tmp/cybersarah-gradle.log || [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "::warning::Dependency registry temporarily rate limited/unavailable; retry $attempt/2"
+            sleep "$((attempt * 30))"
+          done
+          exit 1
+      - name: Enable KVM and screenshot OCR
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-deu
+      - name: Launch app on a fresh isolated emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash .github/scripts/dot-android-offline-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cybersarah-offline-android-ui
+          path: android-smoke-evidence/
+          if-no-files-found: error
+          retention-days: 7
