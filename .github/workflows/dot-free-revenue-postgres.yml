@@ -1,0 +1,61 @@
+name: DOT Free Revenue PostgreSQL acceptance
+on:
+  push:
+    branches: [dot/verify-free-revenue-postgres]
+    paths: [.github/workflows/dot-free-revenue-postgres.yml]
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16-bookworm
+        env:
+          POSTGRES_DB: cs_discovery_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_fixture_only
+        ports:
+          - 127.0.0.1:15479:5432
+        options: >-
+          --health-cmd "pg_isready -d cs_discovery_ci -U postgres"
+          --health-interval 2s
+          --health-timeout 4s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgresql://postgres:local_fixture_only@127.0.0.1:15479/cs_discovery_ci?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /drizzle.config.ts
+            /drizzle/schema.ts
+            /tsconfig.json
+            /server/free-revenue-discovery-service.ts
+            /server/db.ts
+            /server/_core/env.ts
+            /lib/account-role-logic.ts
+            /lib/chat-session-logic.ts
+            /lib/db-ssl-logic.ts
+            /lib/account-subscription-logic.ts
+            /lib/subscription-lifecycle-logic.ts
+            /lib/ai-influenza-team-logic.ts
+            /lib/revenue-discovery-logic.ts
+            /lib/free-revenue-discovery-logic.ts
+            /lib/hub-draft-coverage-logic.ts
+            /scripts/test-free-revenue-discovery-postgres.ts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Materialize reviewed schema in disposable PostgreSQL
+        run: |
+          test "$DATABASE_URL" = 'postgresql://postgres:local_fixture_only@127.0.0.1:15479/cs_discovery_ci?sslmode=disable'
+          npx --no-install drizzle-kit generate
+          npx --no-install drizzle-kit migrate
+      - run: npx --no-install tsx scripts/test-free-revenue-discovery-postgres.ts
