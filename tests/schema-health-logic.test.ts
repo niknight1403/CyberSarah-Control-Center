@@ -4,6 +4,7 @@ import {
   CORE_TABLES,
   evaluateSchemaHealth,
   readinessSchemaBlock,
+  schemaReadinessStatus,
   startupVerdict,
 } from "../lib/schema-health-logic";
 
@@ -69,5 +70,21 @@ describe("readinessSchemaBlock", () => {
 
   it("hat keinen Hinweis, wenn das Schema steht", () => {
     expect(readinessSchemaBlock(evaluateSchemaHealth(ALLE)).hint).toBeNull();
+  });
+});
+
+describe("schemaReadinessStatus", () => {
+  it("verweigert Readiness trotz erfolgreichem DB-Ping ohne Schema-Nachweis", () => {
+    expect(schemaReadinessStatus(true, null)).toBe(503);
+  });
+
+  it("verweigert Readiness bei fehlenden Kerntabellen oder fehlgeschlagenem DB-Ping", () => {
+    expect(schemaReadinessStatus(true, evaluateSchemaHealth([]))).toBe(503);
+    expect(schemaReadinessStatus(false, evaluateSchemaHealth(ALLE))).toBe(503);
+    expect(schemaReadinessStatus(false, null)).toBe(503);
+  });
+
+  it("liefert 200 nur bei erfolgreichem DB-Ping mit vollstaendigem Schema", () => {
+    expect(schemaReadinessStatus(true, evaluateSchemaHealth(ALLE))).toBe(200);
   });
 });
