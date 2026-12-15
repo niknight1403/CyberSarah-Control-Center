@@ -1,0 +1,41 @@
+name: Docker runtime packaging
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - .github/workflows/docker-runtime-packaging.yml
+      - scripts/run-drizzle-migrations.mjs
+      - lib/migration-runner-logic.mjs
+      - lib/render-deploy-logic.mjs
+      - drizzle/**
+permissions:
+  contents: read
+jobs:
+  production-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/secrets-backup.tar.gz.gpg
+            !/android/app/debug.keystore
+            !/modules/revenue-os/*DB-Backup*.sql
+            !/modules/revenue-os/*db-backup*.tar.gz
+            !/modules/revenue-os/android/app/*.keystore
+      - name: Build production image
+        run: docker build --target runtime -t cybersarah-runtime-check .
+      - name: Verify migrations from the final image with networking disabled
+        run: docker run --rm --network none --entrypoint node cybersarah-runtime-check scripts/run-drizzle-migrations.mjs --check-runtime-packaging
+      - name: Actual production command must refuse startup without a database
+        shell: bash
+        run: |
+          set -euo pipefail
+          code=0
+          output="$(timeout 20 docker run --rm --network none cybersarah-runtime-check 2>&1)" || code=$?
+          test "$code" = 2
+          grep -Fq 'DATABASE_URL fehlt oder ist kein PostgreSQL-URL.' <<<"$output"

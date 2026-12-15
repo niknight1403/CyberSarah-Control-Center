@@ -76,9 +76,12 @@ COPY --from=build /app/web-dist ./web-dist
 
 COPY --from=build /app/drizzle ./drizzle
 
-COPY --from=build /app/lib/render-deploy-logic.mjs ./lib/render-deploy-logic.mjs
+COPY --from=build /app/lib/render-deploy-logic.mjs /app/lib/migration-runner-logic.mjs ./lib/
 
 COPY --from=build /app/scripts/run-drizzle-migrations.mjs ./scripts/run-drizzle-migrations.mjs
+
+# Verify the actual production-stage files, JS imports and migration journal without a DB.
+RUN --network=none node scripts/run-drizzle-migrations.mjs --check-runtime-packaging
 
 EXPOSE 8000
 
