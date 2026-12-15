@@ -320,3 +320,84 @@ adb logcat -b crash -d > "$out/narrow-crash.txt"
 ! grep -Fq "$app" "$out/narrow-crash.txt"
 adb shell pidof "$app" >/dev/null
 echo 'PASS: 320dp / configured large font, intact login controls and synthetic input; no submit or authentication.' | tee "$out/narrow-summary.txt"
+
+
+# No real credentials or server. This build's API is fixed to HTTPS loopback
+# port 9, so the synthetic submission checks the visible transport-error path.
+# Do this only after and separately from the no-submission navigation/font gates.
+wait_for_isolation 'error-before-'
+adb shell am force-stop "$app"
+adb shell settings put system font_scale 1.0
+adb shell am start -W -n "$app/.MainActivity" | tee "$out/error-launch.txt"
+grep -Eq 'Status: ok' "$out/error-launch.txt"
+
+error_target() {
+  python3 - "$1" "$app" "$2" <<'PY_ERROR'
+import re,sys,xml.etree.ElementTree as ET
+path, package, step = sys.argv[1:]
+nodes=[n for n in ET.parse(path).iter("node") if n.get("package")==package]
+def one(predicate):
+    found=[n for n in nodes if predicate(n)]
+    assert len(found)==1, len(found)
+    return found[0]
+def coordinates(node):
+    x,y,r,b=map(int,re.findall(r"\d+",node.get("bounds","")))
+    assert 0<=x<r<=960 and 0<=y<b<=1920
+    return (x+r)//2,(y+b)//2
+one(lambda n:n.get("class")=="android.widget.TextView" and n.get("text")=="Willkommen zurück")
+edit=lambda n: n.get("class")=="android.widget.EditText" and n.get("enabled")=="true"
+if step=="email":
+    print(*coordinates(one(lambda n:edit(n) and n.get("password")=="false" and not n.get("text"))))
+elif step=="password":
+    one(lambda n:edit(n) and n.get("password")=="false" and n.get("text")=="qa-offline@example.invalid")
+    print(*coordinates(one(lambda n:edit(n) and n.get("password")=="true" and not n.get("text"))))
+elif step=="submit":
+    one(lambda n:edit(n) and n.get("password")=="false" and n.get("text")=="qa-offline@example.invalid")
+    one(lambda n:edit(n) and n.get("password")=="true")
+    print(*coordinates(one(lambda n:n.get("class")=="android.widget.Button" and n.get("text")=="Anmelden"
+                           and n.get("enabled")=="true" and n.get("clickable")=="true")))
+elif step=="failed":
+    one(lambda n:n.get("class")=="android.widget.Button" and n.get("text")=="Anmelden" and n.get("enabled")=="true")
+    error_messages={"failed to fetch","load failed","network request failed",
+                    "networkerror when attempting to fetch resource.","die anmeldung konnte nicht abgeschlossen werden."}
+    message=one(lambda n:n.get("class")=="android.widget.TextView"
+                and (n.get("text") or "").strip().lower() in error_messages)
+    coordinates(message)
+    print("PASS: transport error visible; app remains on login and submitting is available again.")
+else:
+    raise ValueError("unexpected test step")
+PY_ERROR
+}
+wait_for_error_target() {
+  local step="$1" attempt
+  for attempt in {1..10}; do
+    capture_accessibility "$out/error-$step.xml"
+    if error_target "$out/error-$step.xml" "$step" > "$out/error-$step-result.txt" 2> "$out/error-$step-check.txt"; then
+      adb exec-out screencap -p > "$out/error-$step.png"
+      return 0
+    fi
+    sleep 2
+  done
+  cat "$out/error-$step-check.txt" >&2
+  return 1
+}
+wait_for_error_target email
+read -r x y < "$out/error-email-result.txt"
+adb shell input tap "$x" "$y"
+adb shell input text 'qa-offline@example.invalid'
+adb shell input keyevent KEYCODE_BACK
+wait_for_error_target password
+read -r x y < "$out/error-password-result.txt"
+adb shell input tap "$x" "$y"
+adb shell input text 'synthetic-only-pass'
+adb shell input keyevent KEYCODE_BACK
+wait_for_error_target submit
+wait_for_isolation 'error-submit-'
+read -r x y < "$out/error-submit-result.txt"
+adb shell input tap "$x" "$y"
+wait_for_error_target failed
+wait_for_isolation 'error-after-'
+adb logcat -b crash -d > "$out/error-crash.txt"
+! grep -Fq "$app" "$out/error-crash.txt"
+adb shell pidof "$app" >/dev/null
+cat "$out/error-failed-result.txt"
