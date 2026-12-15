@@ -16,6 +16,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 import { router, useLocalSearchParams } from "expo-router";
 
 import * as Auth from "@/lib/_core/auth";
+import { loginFormErrorMessage } from "@/lib/login-form-error";
 import { resolvePostLoginPath } from "@/lib/post-login-navigation-logic";
 import { GlassBackdrop } from "@/components/glass/glass-backdrop";
 import { ScreenContainer } from "@/components/screen-container";
@@ -55,7 +56,7 @@ export default function LoginScreen() {
       const result = await googleLoginMutation.mutateAsync({ idToken });
       await finishLogin(result);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Die Google-Anmeldung konnte nicht abgeschlossen werden.");
+      setMessage(loginFormErrorMessage(error, "Die Google-Anmeldung konnte nicht abgeschlossen werden."));
     }
   };
 
@@ -73,7 +74,7 @@ export default function LoginScreen() {
       await accountQuery.refetch();
       router.replace(afterLogin as never);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Die Anmeldung konnte nicht abgeschlossen werden.");
+      setMessage(loginFormErrorMessage(error, "Die Anmeldung konnte nicht abgeschlossen werden."));
     }
   };
 
@@ -158,7 +159,7 @@ export default function LoginScreen() {
               </Pressable>
             ) : null}
 
-            {message.length > 0 ? <Text style={styles.message}>{message}</Text> : null}
+            {message.length > 0 ? <Text accessibilityLiveRegion="polite" style={styles.message}>{message}</Text> : null}
 
             <View style={styles.switchRow}>
               <Pressable accessibilityRole="button" onPress={() => setMode(mode === "login" ? "register" : "login")}>
