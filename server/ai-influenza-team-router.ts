@@ -64,6 +64,7 @@ export const aiInfluenzaTeamRouter=router({
     preferredWindow:z.enum(["diese-woche","naechste-woche","flexibel"]).optional(),
     consent:z.boolean(),
     website:z.string().max(200).optional(),
+    persona:z.enum(AI_PERSONA_IDS).optional(),
   })).mutation(async({input})=>{
     try{return await createAiInfluenzaIntroRequest(input);}
     catch(error){throw new TRPCError({code:"PRECONDITION_FAILED",message:error instanceof Error?error.message:"Anfrage konnte nicht gespeichert werden."});}

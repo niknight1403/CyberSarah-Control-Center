@@ -143,6 +143,7 @@ export default function AiInfluenzaVerkaufsseite() {
       email: email.trim(),
       company: company.trim() || undefined,
       packageId: packageChoice,
+      persona: persona ?? undefined,
       preferredWindow,
       goal: goal.trim() || undefined,
       consent,

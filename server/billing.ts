@@ -1,3 +1,4 @@
+import { recordServiceCancellation, recordServiceInvoice, recordServiceRefund, verifiedInvoiceCharge } from "./service-sales";
 import { matchesAiInfluenzaAdvertisedPrice } from "./ai-influenza-public-sales";
 import { personaCheckoutAttribution, type AiPersonaId } from "../lib/ai-persona-catalog";
 import Stripe from "stripe";
@@ -383,6 +384,7 @@ async function bookCheckoutEvent(event: Stripe.Event): Promise<void> {
   // Die Zuordnung laeuft ueber die von Stripe erhobene Adresse; danach traegt
   // die Session die openId, und die Freischaltung findet ihr Konto.
   // Keep failed provisioning retryable through the webhook ledger.
+  if (!event.livemode && session.metadata?.businessUnit === "ai-influenza-team") return;
   const guest = await provisionGuestAccountAfterPurchase(session);
   const guestOpenId = guest.handled ? guest.openId : null;
   const guestUserId = guest.handled ? guest.userId : null;
@@ -496,9 +498,10 @@ export async function processStripeWebhook(
   deps?: {
     sendAlert?: (message: string) => Promise<unknown>;
     markEventSeen?: (id: string) => boolean;
+    stripe?: Stripe;
   },
 ) {
-  const stripe = assertLiveStripeConfiguration();
+  const stripe = deps?.stripe ?? assertLiveStripeConfiguration();
   if (!signature) {
     markRevenueWebhookFailure("stripe","signature_missing");
     throw new StripeWebhookSignatureError("Stripe-Signatur fehlt.");
@@ -517,6 +520,9 @@ export async function processStripeWebhook(
     );
   }
 
+  if (event.livemode !== (getStripeMode() === "live")) {
+    throw new StripeWebhookSignatureError("Stripe-Event und Servermodus stimmen nicht überein.");
+  }
   const seen = deps?.markEventSeen ?? markEventSeen;
   // Sprint 25 — dauerhafte Idempotenz zuerst: Postgres-Beleg je Event-ID.
   // Keine produktive Verarbeitung ohne dauerhaften Claim: Stripe soll erneut zustellen.
@@ -526,8 +532,8 @@ export async function processStripeWebhook(
       const claim = await claimStripeWebhookEvent({
         eventId: event.id,
         type: event.type,
-        aggregateKey: webhookAggregateKey({
-          type: event.type,
+        aggregateKey: isSuccessfulInvoicePaymentEvent(event.type) ? null : webhookAggregateKey({
+          type: isSuccessfulInvoicePaymentEvent(event.type) ? "invoice.paid" : event.type,
           object: (event.data?.object ?? {}) as unknown as Record<string, unknown>,
         }),
         createdAtMs: typeof event.created === "number" ? event.created * 1000 : null,
@@ -574,7 +580,27 @@ export async function processStripeWebhook(
     ) {
       const invoice=event.data.object as Stripe.Invoice;
       const currentSubscription = await syncInvoiceSubscription(stripe, invoice);
-      await recordAiInfluenzaInvoice(invoice, currentSubscription);
+      const metadata = invoice.parent?.subscription_details?.metadata;
+      const starterOrderId = metadata?.businessUnit === "ai-influenza-team" && metadata.packageId === "starter" ? metadata.orderId : null;
+      const successful = isSuccessfulInvoicePaymentEvent(event.type);
+      const charge = starterOrderId && successful && invoice.status === "paid" && invoice.amount_paid > 0 && invoice.currency === "eur"
+        ? await verifiedInvoiceCharge(stripe, invoice) : undefined;
+      // Preserve the established paths for unrelated products; Starter fulfillment
+      // requires a captured, non-refunded Stripe payment.
+      const previous = !successful || !starterOrderId || (charge && charge.amount_refunded === 0)
+        ? await recordAiInfluenzaInvoice(invoice, currentSubscription) : null;
+      if (successful) {
+        if (starterOrderId && charge && charge.amount_refunded === 0 && invoice.livemode && currentSubscription?.status === "active" &&
+            (typeof currentSubscription.latest_invoice === "string" ? currentSubscription.latest_invoice : currentSubscription.latest_invoice?.id) === invoice.id &&
+            !previous?.deliveryQueued) {
+          throw new StripeWebhookProcessingError("Starter-Auftrag noch nicht verfügbar; erneut zustellen.");
+        }
+        await recordServiceInvoice(stripe, invoice, starterOrderId && currentSubscription ? {
+          orderId: starterOrderId, subscriptionId: currentSubscription.id,
+          email: invoice.customer_email, firstDeliveryQueued: previous?.deliveryQueued === true,
+          canceledAt: currentSubscription.canceled_at ? new Date(currentSubscription.canceled_at * 1000) : undefined,
+        } : undefined, charge);
+      }
     }
     // Checkout-Ereignisse mit Guthaben-Bezug: sofortige Zahlung (completed)
     // und verzoegerte Zahlarten (async_payment_succeeded). Beide laufen durch
@@ -589,6 +615,7 @@ export async function processStripeWebhook(
     // Fehler bei fehlender Datenbank.
     if (event.type === "charge.refunded") {
       await refundChargeCredits(event);
+      await recordServiceRefund(event.data.object as Stripe.Charge);
     }
     // Umsatzkritische Events verdienen einen Ops-Alert — ehrlich, ohne Panic:
     // payment_failed heißt nicht sofort Kündigung, subscription.deleted schon.
@@ -598,6 +625,9 @@ export async function processStripeWebhook(
       );
     }
     if (event.type === "customer.subscription.deleted") {
+      const subscription = event.data.object as Stripe.Subscription;
+      if (subscription.metadata?.businessUnit === "ai-influenza-team")
+        await recordServiceCancellation(subscription, new Date((subscription.canceled_at ?? event.created) * 1000));
       await deps?.sendAlert?.(
         `Stripe: Abonnement gekündigt (${event.id ?? "ohne ID"}). Nutzer-Stufe wurde per Sync herabgesetzt.`,
       );
@@ -605,10 +635,10 @@ export async function processStripeWebhook(
   } catch (error) {
     markRevenueWebhookFailure("stripe","processing",event.type);
     if (ledgerActive && event.id) {
-      await failStripeWebhookEvent(event.id, error instanceof Error ? error.message : "Verarbeitung fehlgeschlagen.");
+      await failStripeWebhookEvent(event.id, error instanceof StripeWebhookProcessingError ? error.message : "Webhook-Verarbeitung fehlgeschlagen.");
     }
     throw new StripeWebhookProcessingError(
-      error instanceof Error ? error.message : "Verarbeitung fehlgeschlagen.",
+      error instanceof StripeWebhookProcessingError ? error.message : "Webhook-Verarbeitung fehlgeschlagen.",
     );
   } finally {
     if (event.id) processingEventIds.delete(event.id);

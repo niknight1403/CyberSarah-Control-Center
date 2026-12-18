@@ -1288,3 +1288,72 @@ export type RevenueMetricRow = typeof revenueMetrics.$inferSelect;
 export type InsertRevenueMetricRow = typeof revenueMetrics.$inferInsert;
 export type KnowledgeItemRow = typeof knowledgeItems.$inferSelect;
 export type InsertKnowledgeItemRow = typeof knowledgeItems.$inferInsert;
+
+export const growthPilots = pgTable("growth_pilots", {
+  id: serial("id").primaryKey(),
+  requestKey: text("request_key").notNull().unique(),
+  email: text("email").notNull(),
+  company: text("company").notNull(),
+  industry: text("industry").notNull(),
+  leadSource: text("lead_source").notNull(),
+  outreachChannel: text("outreach_channel").notNull(),
+  campaign: text("campaign"),
+  status: text("status").notNull().default("inquiry"),
+  isTest: boolean("is_test").notNull().default(false),
+  stripeCustomerId: text("stripe_customer_id"),
+  stripeInvoiceId: text("stripe_invoice_id").unique(),
+  invoiceStartedAt: timestamp("invoice_started_at", { withTimezone: true }),
+  invoiceUrl: text("invoice_url"),
+  invoicePdf: text("invoice_pdf"),
+  deliveryMinutes: integer("delivery_minutes"),
+  deliveryCostCents: integer("delivery_cost_cents"),
+  toolCostCents: integer("tool_cost_cents"),
+  deliveryNotes: text("delivery_notes"),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+  acceptanceEvidence: text("acceptance_evidence"),
+  renewalStatus: text("renewal_status").notNull().default("pending"),
+  convertedToStarterAt: timestamp("converted_to_starter_at", { withTimezone: true }),
+  starterOrderId: text("starter_order_id").unique(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const serviceSalesReceipts = pgTable("service_sales_receipts", {
+  invoiceId: text("invoice_id").primaryKey(),
+  pilotId: integer("pilot_id").references(() => growthPilots.id),
+  orderId: text("order_id"),
+  subscriptionId: text("subscription_id"),
+  chargeId: text("charge_id"),
+  isTest: boolean("is_test").notNull(),
+  grossCents: integer("gross_cents").notNull(),
+  feeCents: integer("fee_cents"),
+  refundedCents: integer("refunded_cents").notNull().default(0),
+  paidAt: timestamp("paid_at", { withTimezone: true }).notNull(),
+  canceledAt: timestamp("canceled_at", { withTimezone: true }),
+});
+
+export const salesMailOutbox = pgTable("sales_mail_outbox", {
+  key: text("key").primaryKey(),
+  recipient: text("recipient").notNull(),
+  subject: text("subject").notNull(),
+  body: text("body").notNull(),
+  status: text("status").notNull().default("pending"),
+  providerId: text("provider_id").unique(),
+  attempts: integer("attempts").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const salesMailEvents = pgTable("sales_mail_events", {
+  eventId: text("event_id").primaryKey(),
+  providerId: text("provider_id").notNull(),
+  kind: text("kind").notNull(),
+});
+
+export const starterServiceCosts = pgTable("starter_service_costs", {
+  key: text("key").primaryKey(),
+  orderId: text("order_id").notNull(),
+  month: text("month").notNull(),
+  productionCents: integer("production_cents").notNull(),
+  toolCents: integer("tool_cents").notNull(),
+  supportMinutes: integer("support_minutes").notNull(),
+});

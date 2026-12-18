@@ -1,3 +1,4 @@
+import { dispatchSalesMail, recordSalesMailEvent, verifySalesMailSignature } from "../sales-mail";
 import { buildDbDebugHealthResponse } from "../../lib/db-debug-logic";
 import { resolveDeploymentInfo } from "../../lib/deployment-info";
 import "dotenv/config";
@@ -136,6 +137,23 @@ async function startServer() {
       }
     },
   );
+
+  app.post("/api/billing/resend/webhook", express.raw({ type: "application/json" }), async (req, res) => {
+    const secret = process.env.RESEND_WEBHOOK_SECRET?.trim();
+    if (!secret) return res.sendStatus(503);
+    const id = req.header("svix-id");
+    if (!id || !Buffer.isBuffer(req.body) || !verifySalesMailSignature(req.body, {
+      id, timestamp: req.header("svix-timestamp"), signature: req.header("svix-signature"),
+    }, secret)) return res.sendStatus(400);
+    try {
+      await recordSalesMailEvent(id, req.body);
+      return res.sendStatus(200);
+    } catch (error) {
+      if (error instanceof SyntaxError) return res.sendStatus(400);
+      console.error("[sales-mail] Webhook konnte nicht gespeichert werden");
+      return res.sendStatus(503);
+    }
+  });
 
   app.post("/api/billing/stripe/checkout", async (req, res) => {
     const user = await requireBillingUser(req, res);
@@ -956,6 +974,9 @@ async function startServer() {
   server.listen(port, () => {
     console.log(`[api] server listening on port ${port}`);
     startOptimizerLoop();
+    setInterval(() => {
+      void dispatchSalesMail().catch(() => console.error("[sales-mail] Warteschlange nicht verfügbar"));
+    }, 60_000).unref();
     startPublishingAutopilot();
     startChannelAutopilot();
     startCommerceStudioAutopilot();
