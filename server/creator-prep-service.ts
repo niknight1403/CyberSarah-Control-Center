@@ -5,6 +5,7 @@ import { revenueOffers } from "../drizzle/schema";
 import { buildInactiveCreatorPack, buildProductScriptDraft, readCreatorPrepModes, type CreatorPrepModes } from "../lib/creator-prep-logic";
 import { planInfluencerCampaign } from "../lib/influencer-reach-logic";
 import { listAssetPacksForUser, savePreparedCreatorPack } from "./asset-packs";
+import { prepareEditorialBundle, readEditorialBundles } from "./creator-editorial-service";
 import { buildCreatorChannelDrafts } from "./creator-channel-draft-logic";
 import { creatorCapabilitySync } from "./creator-capability-sync-store";
 import { getDb, getModelRouterSetting, updateModelRouterSettingAtomic } from "./db";
@@ -29,10 +30,10 @@ async function requireDb() {
 }
 export async function creatorPrepOverview(actor: string) {
   await requireDb();
-  const [modes, scripts, packs, channels] = await Promise.all([
-    getModelRouterSetting<unknown>(modesKey(actor)), getModelRouterSetting<unknown>(scriptsKey(actor)), listAssetPacksForUser(actor), getModelRouterSetting<unknown>(channelKey(actor)),
+  const [modes, scripts, packs, channels, editorial] = await Promise.all([
+    getModelRouterSetting<unknown>(modesKey(actor)), getModelRouterSetting<unknown>(scriptsKey(actor)), listAssetPacksForUser(actor), getModelRouterSetting<unknown>(channelKey(actor)), readEditorialBundles(actor),
   ]);
-  return { modes: readCreatorPrepModes(modes), latestScript: getDrafts(scripts)[0] ?? null, latestChannelDrafts: readChannelDrafts(channels)[0] ?? null,
+  return { modes: readCreatorPrepModes(modes), latestScript: getDrafts(scripts)[0] ?? null, latestChannelDrafts: readChannelDrafts(channels)[0] ?? null, latestEditorialBundle: editorial[0] ?? null,
     preparedPacks: packs.filter(pack => /^auto_studio_v1_[a-z]+$/.test(pack.id)).map(pack => ({ id: pack.id, name: pack.name, active: pack.active })) };
 }
 export function setCreatorPrepMode(actor: string, area: keyof CreatorPrepModes, enabled: boolean) {
@@ -40,12 +41,12 @@ export function setCreatorPrepMode(actor: string, area: keyof CreatorPrepModes, 
 }
 type Offer = { id: number; kind: string; name: string; status: string };
 export async function prepareCreatorOffer(actor: string, offer: Offer, manual?: keyof CreatorPrepModes): Promise<{
-  asset: "created" | "existing" | "full" | "skipped"; script: "created" | "existing" | "skipped"; channels: "created" | "existing" | "blocked" | "skipped";
+  asset: "created" | "existing" | "full" | "skipped"; script: "created" | "existing" | "skipped"; channels: "created" | "existing" | "blocked" | "skipped"; editorial: "created" | "existing" | "blocked" | "skipped";
 }> {
-  if (offer.status !== "draft" || offer.name.trim().length < 3) return { asset: "skipped" as const, script: "skipped" as const, channels: "skipped" as const };
-  const modes = manual ? { assets: manual === "assets", scripts: manual === "scripts", channelDrafts: manual === "channelDrafts" }
+  if (offer.status !== "draft" || offer.name.trim().length < 3) return { asset: "skipped" as const, script: "skipped" as const, channels: "skipped" as const, editorial: "skipped" as const };
+  const modes = manual ? { assets: manual === "assets", scripts: manual === "scripts", channelDrafts: manual === "channelDrafts", editorial: manual === "editorial" }
     : readCreatorPrepModes(await getModelRouterSetting<unknown>(modesKey(actor)));
-  if (!modes.assets && !modes.scripts && !modes.channelDrafts) return { asset: "skipped" as const, script: "skipped" as const, channels: "skipped" as const };
+  if (!modes.assets && !modes.scripts && !modes.channelDrafts && !modes.editorial) return { asset: "skipped" as const, script: "skipped" as const, channels: "skipped" as const, editorial: "skipped" as const };
   const persona = planInfluencerCampaign(offer.name, "umsatz", { days: 1 }).focusPersona;
   const pack = modes.assets ? buildInactiveCreatorPack(persona) : null;
   const asset = pack ? await savePreparedCreatorPack(actor, pack) : "skipped" as const;
@@ -77,7 +78,8 @@ export async function prepareCreatorOffer(actor: string, offer: Offer, manual?: 
       }
     } catch { channels = "blocked"; }
   }
-  return { asset, script, channels };
+  const editorial = modes.editorial ? await prepareEditorialBundle(actor, offer) : "skipped" as const;
+  return { asset, script, channels, editorial };
 }
 
 export async function prepareLatestCreatorOffer(actor: string, area: keyof CreatorPrepModes) {

@@ -4,8 +4,8 @@ import { GlassCard, GlowButton } from "@/components/glass/glass-primitives";
 import { glassSurface } from "@/lib/design/future-glass";
 import { trpc } from "@/lib/trpc";
 
-const AREAS = ["assets","scripts","channelDrafts"] as const;
-const LABELS = { assets: "Asset-Packs", scripts: "Produktskripte", channelDrafts: "Kanalentwürfe" } as const;
+const AREAS = ["assets","scripts","channelDrafts","editorial"] as const;
+const LABELS = { assets: "Asset-Packs", scripts: "Produktskripte", channelDrafts: "Kanalentwürfe", editorial: "Redaktionsagent" } as const;
 
 export function CreatorPrepPanel() {
   const [picked, setPicked] = useState<(typeof AREAS)[number]>("assets");
@@ -37,12 +37,21 @@ export function CreatorPrepPanel() {
         <Text style={{ color: glassSurface.textMuted }}>{data.latestChannelDrafts.disclosure} · Registry-Version {data.latestChannelDrafts.registryRevision}</Text>
         {data.latestChannelDrafts.assets.map(draft => <Text key={draft.id} style={{ color: glassSurface.textPrimary }}>{draft.platform} · {draft.format}{"\n"}{draft.text}</Text>)}
       </View> : null}
+      {data.latestEditorialBundle ? <View style={{ gap: 8 }}>
+        <Text style={{ color: glassSurface.textPrimary, fontWeight: "700" }}>Redaktionsaufgaben: {data.latestEditorialBundle.title}</Text>
+        {data.latestEditorialBundle.assignments.map(task => <View key={task.intent} style={{ gap: 4 }}>
+          <Text style={{ color: glassSurface.textPrimary, fontWeight: "700" }}>{task.personaName} · {task.platform} · {task.format}</Text>
+          <Text style={{ color: glassSurface.textMuted }}>Messziel: {task.metric}</Text>
+          <Text style={{ color: glassSurface.textPrimary }}>{task.text}</Text>
+          <Text style={{ color: glassSurface.textMuted }}>{task.disclosure} · Entwurf</Text>
+        </View>)}
+      </View> : null}
     </> : <Text style={{ color: glassSurface.textMuted }}>{query.isError ? "Vorbereitung nicht verfügbar." : "Lädt …"}</Text>}
     {run.isSuccess ? <Text style={{ color: glassSurface.textPrimary }}>{
       run.data === null ? "Kein Angebotsentwurf vorhanden." :
-        (picked === "assets" ? run.data.asset : picked === "scripts" ? run.data.script : run.data.channels) === "created" ? "Im Creator-Bereich gespeichert." :
-        (picked === "assets" ? run.data.asset : picked === "scripts" ? run.data.script : run.data.channels) === "existing" ? "Bereits vorhanden." :
-        picked === "channelDrafts" && run.data.channels === "blocked" ? "Creator-Registry oder Entwurfsprüfung blockiert." : run.data.asset === "full" ? "Asset-Pack-Limit erreicht." : "Für diesen Entwurf nicht verfügbar."
+        (picked === "assets" ? run.data.asset : picked === "scripts" ? run.data.script : picked === "editorial" ? run.data.editorial : run.data.channels) === "created" ? "Im Creator-Bereich gespeichert." :
+        (picked === "assets" ? run.data.asset : picked === "scripts" ? run.data.script : picked === "editorial" ? run.data.editorial : run.data.channels) === "existing" ? "Bereits vorhanden." :
+        (picked === "channelDrafts" && run.data.channels === "blocked") || (picked === "editorial" && run.data.editorial === "blocked") ? "Creator-Registry oder Entwurfsprüfung blockiert." : run.data.asset === "full" ? "Asset-Pack-Limit erreicht." : "Für diesen Entwurf nicht verfügbar."
     }</Text> : null}
     {mode.isError || run.isError ? <Text accessibilityRole="alert" style={{ color: glassSurface.textPrimary }}>Die Vorbereitung konnte nicht gespeichert werden.</Text> : null}
   </GlassCard>;
