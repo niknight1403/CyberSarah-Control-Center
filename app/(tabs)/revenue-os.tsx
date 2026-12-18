@@ -13,6 +13,7 @@ import { NavDrawer, NavDrawerButton, useNavDrawer } from "@/components/responsiv
 import { glassPalette, glassSurface } from "@/lib/design/future-glass";
 import { INFLUENCER_PERSONAS, type InfluencerPersonaId, type InfluencerPlatform } from "@/lib/influencer-persona-logic";
 import { cockpitValue } from "@/lib/revenue-cockpit-logic";
+import { REVENUE_AUTOPILOT_MODES, type RevenueAutopilotMode } from "@/lib/revenue-autopilot-area-logic";
 import { trpc } from "@/lib/trpc";
 
 type Section = "influencer" | "hara" | "saas" | "loop";
@@ -66,6 +67,40 @@ function MissionControl() {
     {run.error ? <Text style={styles.errorText}>{run.error.message}</Text> : null}{business.error ? <Text style={styles.errorText}>{business.error.message}</Text> : null}
     <GlowButton label={run.isPending ? "Autopilot arbeitet …" : "Command an Revenue Brain"} accent="cyan" onPress={() => run.mutate({ command: command.trim() })} disabled={run.isPending || command.trim().length < 4} /><GlowButton label={business.isPending ? "Business-Funnel wird erstellt …" : "One-Click Business aus Eingabe"} accent="purple" variant="secondary" onPress={() => business.mutate({ idea: command.trim() })} disabled={business.isPending || command.trim().length < 5} />
     <Text style={styles.resultNote}>Analyse, Entwürfe und reversible Optimierung laufen autonom. Veröffentlichungen, Preisänderungen und irreversible externe Aktionen bleiben freigabepflichtig.</Text>
+  </GlassCard>;
+}
+
+const AREA_MODE_LABELS: Record<RevenueAutopilotMode, string> = {
+  suggest: "Nur Vorschlag", autonomous: "Automatisch vorbereiten", paused: "Pausiert",
+};
+
+function RevenueAreaAutopilot({ area }: { area: Section }) {
+  const me = trpc.auth.me.useQuery(undefined, { retry: false, staleTime: 60_000 });
+  const isAdmin = me.data?.role === "admin" && !me.isError;
+  const modes = trpc.revenueAutopilot.areaModes.useQuery(undefined, { enabled: isAdmin, retry: false });
+  const utils = trpc.useUtils();
+  const update = trpc.revenueAutopilot.setAreaMode.useMutation({
+    onSuccess: data => { utils.revenueAutopilot.areaModes.setData(undefined, data); },
+  });
+  if (!isAdmin) return null;
+  const current = modes.isError ? undefined : modes.data?.[area];
+  const note = area === "influencer"
+    ? "Bereitet erlaubte Auftragsschritte vor. Versand und Veröffentlichung bleiben freigabepflichtig."
+    : "Erstellt interne Experimententwürfe. Keine Preisänderungen, Buchungen oder Veröffentlichungen.";
+  return <GlassCard accent="cyan" glow={1} style={styles.missionCard}>
+    <Text style={styles.heroKicker}>AUTOPILOT FÜR DIESEN UMSATZBEREICH</Text>
+    <Text style={styles.resultNote}>{note} Andere Automationen werden hier nicht gesteuert.</Text>
+    {current ? <View style={styles.actions}>
+      {REVENUE_AUTOPILOT_MODES.map(mode => <Pressable key={mode}
+        accessibilityRole="button"
+        accessibilityState={{ selected: mode === current, disabled: update.isPending }}
+        disabled={mode === current || update.isPending}
+        onPress={() => update.mutate({ area, mode })}
+        style={[styles.missionToggle, mode === current ? { borderColor: glassPalette.cyan } : null]}>
+        <Text style={styles.missionToggleText}>{mode === current ? "Aktiv: " : ""}{AREA_MODE_LABELS[mode]}</Text>
+      </Pressable>)}
+    </View> : <Text style={styles.resultNote}>{modes.isError ? "Autopilot-Status nicht verfügbar." : "Autopilot-Status wird geladen …"}</Text>}
+    {update.isError ? <Text style={styles.errorText}>Änderung nicht gespeichert.</Text> : null}
   </GlassCard>;
 }
 
@@ -219,6 +254,7 @@ export default function RevenueOsScreen() {
           </View>
           {showMissionControl ? <MissionControl /> : null}
           <RevenueAutopilotCard />
+          <RevenueAreaAutopilot area={section} />
           {section === "influencer" ? <InfluencerSection /> : <OtherSection section={section} />}
         </ScrollView>
       </ScreenContainer>

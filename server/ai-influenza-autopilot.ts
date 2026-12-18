@@ -8,6 +8,7 @@
  */
 import { planAiInfluenzaAutopilot, type AiInfluenzaAutopilotCandidate } from "../lib/ai-influenza-autopilot-logic";
 import type { AiInfluenzaMode, AiInfluenzaWorkflowStep } from "../lib/ai-influenza-team-logic";
+import { revenueAutopilotAreaModes } from "./revenue-autopilot-area-service";
 import { advanceAiInfluenzaOrder, listAiInfluenzaOrders } from "./ai-influenza-team-service";
 
 export type AiInfluenzaAutopilotResult = {
@@ -23,12 +24,16 @@ type Deps = {
   listOrders?: typeof listAiInfluenzaOrders;
   advanceOrder?: typeof advanceAiInfluenzaOrder;
   maxAdvances?: number;
+  readModes?: typeof revenueAutopilotAreaModes;
 };
 
 export async function runAiInfluenzaAutopilotStep(deps: Deps = {}): Promise<AiInfluenzaAutopilotResult> {
   const listOrders = deps.listOrders ?? listAiInfluenzaOrders;
   const advanceOrder = deps.advanceOrder ?? advanceAiInfluenzaOrder;
 
+  const readModes = deps.readModes ?? revenueAutopilotAreaModes;
+  const mode = (await readModes()).influencer;
+  if (mode === "paused") return { considered: 0, advanced: 0, waiting: 0, failed: 0, details: [], error: null };
   const rows = await listOrders(200);
   const candidates: AiInfluenzaAutopilotCandidate[] = rows
     .filter((row) => row.status !== "completed")
@@ -50,7 +55,13 @@ export async function runAiInfluenzaAutopilotStep(deps: Deps = {}): Promise<AiIn
   let error: string | null = null;
   const details: AiInfluenzaAutopilotResult["details"] = [];
 
+  let waiting = plan.waiting;
   for (const item of plan.plans) {
+    if (item.decision === "advance" && (mode !== "autonomous" || (await readModes()).influencer !== "autonomous")) {
+      waiting += 1;
+      details.push({ orderId: item.orderId, from: item.from, decision: "suggest", reason: "Kein autonomer Auftragsfortschritt aktiviert." });
+      continue;
+    }
     if (item.decision !== "advance") {
       details.push({
         orderId: item.orderId,
@@ -76,7 +87,7 @@ export async function runAiInfluenzaAutopilotStep(deps: Deps = {}): Promise<AiIn
   return {
     considered: candidates.length,
     advanced,
-    waiting: plan.waiting,
+    waiting,
     failed,
     details,
     error,

@@ -8,7 +8,8 @@ import {
   saasOverview,
 } from "./revenue-command-service";
 import { getDb } from "./db";
-import { draftQueue } from "../drizzle/schema";
+import { chooseAreaDrafts, readAreaModes, REVENUE_AUTOPILOT_MODE_KEY } from "../lib/revenue-autopilot-area-logic";
+import { draftQueue, modelRouterSettings } from "../drizzle/schema";
 import {
   buildRevenueOpportunities,
   revenueAutopilotStatus,
@@ -90,6 +91,10 @@ async function persistAutopilotDraftsAtomic(
     // Ein Lauf zur Zeit — verhindert Doppelentwuerfe bei Cron/Admin-Rennen.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('cybersarah-revenue-autopilot'))`);
 
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${REVENUE_AUTOPILOT_MODE_KEY}))`);
+    const [storedModes] = await tx.select({ value: modelRouterSettings.value }).from(modelRouterSettings)
+      .where(eq(modelRouterSettings.key, REVENUE_AUTOPILOT_MODE_KEY)).limit(1);
+    const modes = readAreaModes(storedModes?.value);
     const pendingRows = await tx
       .select({ payload: draftQueue.payload })
       .from(draftQueue)
@@ -108,12 +113,9 @@ async function persistAutopilotDraftsAtomic(
     let generated = 0;
     const skipped: string[] = [];
 
-    for (const opportunity of opportunities) {
+    const eligible = chooseAreaDrafts(opportunities, modes, pendingKeys);
+    for (const opportunity of eligible) {
       if (generated >= Math.min(availableSlots, Math.max(1, Math.min(5, maxDrafts)))) break;
-      if (pendingKeys.has(opportunity.key)) {
-        skipped.push(`${opportunity.key}: bereits offen`);
-        continue;
-      }
 
       const payload: RevenueLoopDraftPayload = {
         hub: opportunity.hub,
@@ -141,7 +143,7 @@ async function persistAutopilotDraftsAtomic(
       generated += 1;
     }
 
-    if (availableSlots === 0 && opportunities.length > 0) {
+    if (availableSlots === 0 && eligible.length > 0) {
       skipped.push("Revenue-Queue voll: zuerst bestehende Experimente pruefen.");
     }
     return { generated, skipped };
