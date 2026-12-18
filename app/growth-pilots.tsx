@@ -1,9 +1,10 @@
+import { AI_INFLUENZA_GROWTH_PILOT } from "@/lib/ai-influenza-team-logic";
 import type { growthPilots } from "@/drizzle/schema";
 import { useState } from "react";
 import { Linking, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { ScreenContainer } from "@/components/screen-container";
 import { GlassCard, GlowButton } from "@/components/glass/glass-primitives";
-import { GROWTH_TRANSITIONS } from "@/lib/service-sales-logic";
+import { estimateGrowthOffer, GROWTH_TRANSITIONS } from "@/lib/service-sales-logic";
 import { trpc } from "@/lib/trpc";
 
 const euro = (value: number | null | undefined) => value == null ? "offen" :
@@ -104,9 +105,12 @@ function PilotActions({ pilot, refresh }: { pilot: Pilot; refresh: () => Promise
     <Text style={styles.heading}>{pilot.company} · {labels[pilot.status]}</Text>
     <Text style={styles.text}>{pilot.industry} · {pilot.leadSource} · {pilot.outreachChannel}</Text>
     {pilot.invoicePdf && <GlowButton label="Rechnungs-PDF öffnen" onPress={() => { void Linking.openURL(pilot.invoicePdf!).catch(error => setMessage(error.message)); }} />}
-    {pilot.status === "proposal" && <GlowButton
-      label={confirmInvoice ? "Bestätigen und 999-€-Einmalrechnung erstellen" : "Einmalrechnung vorbereiten"}
-      disabled={busy} onPress={() => confirmInvoice ? run(() => issue.mutateAsync({ id: pilot.id, approved: true })) : setConfirmInvoice(true)} />}
+    {pilot.status === "proposal" && <>
+      <GrowthMarginPreview />
+      <GlowButton
+      label={confirmInvoice ? `Bestätigen und Rechnung über ${euro(AI_INFLUENZA_GROWTH_PILOT.priceCents)} erstellen` : "Einmalrechnung vorbereiten"}
+      disabled={busy} onPress={() => confirmInvoice ? run(() => issue.mutateAsync({ id: pilot.id, approved: true })) : setConfirmInvoice(true)} />
+    </>}
     {["paid", "in_delivery", "accepted"].includes(pilot.status) && <>
       <Field label="Arbeitszeit in Minuten" value={minutes} set={setMinutes} numeric />
       <Field label="Produktionskosten in Cent" value={production} set={setProduction} numeric />
@@ -136,6 +140,35 @@ function PilotActions({ pilot, refresh }: { pilot: Pilot; refresh: () => Promise
     </Text>}
     {message && <Text style={styles.error}>{message}</Text>}
   </GlassCard>;
+}
+
+function GrowthMarginPreview() {
+  const [cost, setCost] = useState("");
+  const [fixed, setFixed] = useState("");
+  const [fee, setFee] = useState("");
+  const [vat, setVat] = useState("");
+  const [margin, setMargin] = useState("");
+  const complete = [cost, fixed, fee, vat, margin].every(value => /^\d+$/.test(value));
+  const result = complete ? estimateGrowthOffer({
+    grossCents: AI_INFLUENZA_GROWTH_PILOT.priceCents, costsCents: Number(cost), fixedFeeCents: Number(fixed),
+    feeBps: Number(fee), vatBps: Number(vat), marginBps: Number(margin),
+  }) : null;
+  return <View style={styles.field}>
+    <Text style={styles.heading}>Mindestpreis und Marge</Text>
+    <Text style={styles.text}>Vorschau mit deinen Annahmen. 100 Basispunkte entsprechen 1 Prozent. Gib 0 ein, wenn eine Gebühr oder der USt-Satz tatsächlich null ist.</Text>
+    <Field label="Geplante Gesamtkosten in Cent (inkl. Arbeitszeit)" value={cost} set={setCost} numeric />
+    <Field label="Feste Zahlungsgebühr in Cent" value={fixed} set={setFixed} numeric />
+    <Field label="Variable Zahlungsgebühr in Basispunkten" value={fee} set={setFee} numeric />
+    <Field label="USt-Satz in Basispunkten" value={vat} set={setVat} numeric />
+    <Field label="Zielmarge auf Nettoerlös in Basispunkten" value={margin} set={setMargin} numeric />
+    {complete && !result && <Text style={styles.error}>Beträge oder Sätze liegen außerhalb des unterstützten Kalkulationsbereichs.</Text>}
+    {result && <>
+      <Text style={styles.text}>Mindestpreis brutto {euro(result.minimumGrossCents)}</Text>
+      <Text style={result.meetsTarget ? styles.text : styles.error}>
+        Bei {euro(AI_INFLUENZA_GROWTH_PILOT.priceCents)} brutto: Beitrag {euro(result.contributionCents)} · Marge {result.marginPercent?.toFixed(2)} % · {result.meetsTarget ? "Ziel erreicht" : "Ziel unterschritten"}
+      </Text>
+    </>}
+  </View>;
 }
 
 function Field({ label, value, set, numeric }: { label: string; value: string; set: (value: string) => void; numeric?: boolean }) {

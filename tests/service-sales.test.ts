@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import Stripe from "stripe";
-import { calculateServiceContribution, canAdvanceGrowthPilot } from "../lib/service-sales-logic";
+import { calculateServiceContribution, canAdvanceGrowthPilot, estimateGrowthOffer } from "../lib/service-sales-logic";
 import { verifySalesMailSignature } from "../server/sales-mail";
 
 describe("service sales gates", () => {
@@ -48,5 +48,21 @@ describe("service sales gates", () => {
     const header = stripe.webhooks.generateTestHeaderString({ payload, secret });
     expect(stripe.webhooks.constructEvent(Buffer.from(payload), header, secret).type).toBe("invoice.paid");
     expect(() => stripe.webhooks.constructEvent(Buffer.from(payload + " "), header, secret)).toThrow();
+  });
+});
+
+describe("Growth offer minimum price", () => {
+  it("finds the first cent meeting the target after gross-based fees and VAT", () => {
+    const input = { grossCents: 99900, costsCents: 50000, fixedFeeCents: 30, feeBps: 150, vatBps: 1900, marginBps: 2500 };
+    const quote = estimateGrowthOffer(input)!;
+    expect(quote.meetsTarget).toBe(true);
+    expect(estimateGrowthOffer({ ...input, grossCents: quote.minimumGrossCents })?.meetsTarget).toBe(true);
+    expect(estimateGrowthOffer({ ...input, grossCents: quote.minimumGrossCents - 1 })?.meetsTarget).toBe(false);
+  });
+
+  it("rounds fees upwards and rejects infeasible rates", () => {
+    const input = { grossCents: 101, costsCents: 99, fixedFeeCents: 0, feeBps: 100, vatBps: 0, marginBps: 100 };
+    expect(estimateGrowthOffer(input)).toMatchObject({ contributionCents: 0, meetsTarget: false });
+    expect(estimateGrowthOffer({ ...input, marginBps: 10000 })).toBeNull();
   });
 });
