@@ -90,27 +90,33 @@ export async function createAiInfluenzaInboundOrder(input:{
   customerNodeKey:string;
   packageId:AiInfluenzaPackageId;
   createdByOpenId:string;
+  orderId?:string;
 }){
   const db=await getDb();if(!db)throw new Error("Datenbank nicht verfügbar.");
   const [customer]=await db.select().from(b2bNetworkNodes).where(eq(b2bNetworkNodes.nodeKey,input.customerNodeKey)).limit(1);
   if(!customer)throw new Error("B2B-Kunde wurde nicht gefunden.");
   if(customer.optedOut)throw new Error("Opt-out-Kontakt darf keinen aktiven Auftrag erhalten.");
   const pkg=AI_INFLUENZA_PACKAGES[input.packageId];
-  const orderId=`ait-${crypto.randomUUID()}`;
+  const orderId=input.orderId ?? `ait-${crypto.randomUUID()}`;
   const payload:AiInfluenzaOrderPayload={
     businessUnit:"ai-influenza-team",
     orderId,customerNodeKey:customer.nodeKey,packageId:pkg.id,mode:"assisted",
     step:"payment-pending",monthlyBudgetCents:Math.round(pkg.monthlyPriceCents*.35),
     paymentStatus:"pending",stripeSubscriptionId:null,testOnly:false,createdByOpenId:input.createdByOpenId,
   };
-  const [job]=await db.insert(revenueJobs).values({
+  const [inserted]=await db.insert(revenueJobs).values({
     dedupeKey:`ai-influenza-order:${orderId}`,kind:"ai-influenza-order",status:"queued",payload,
-  }).returning();
+  }).onConflictDoNothing({target:revenueJobs.dedupeKey}).returning();
+  const [existing]=inserted ? [inserted] : await db.select().from(revenueJobs)
+    .where(eq(revenueJobs.dedupeKey,`ai-influenza-order:${orderId}`)).limit(1);
+  const existingOrder=existing?.payload as AiInfluenzaOrderPayload | undefined;
+  if (!existing || existing.kind!=="ai-influenza-order" || existingOrder?.customerNodeKey!==customer.nodeKey ||
+      existingOrder.packageId!==pkg.id) throw new Error("Checkout-Auftrag konnte nicht eindeutig zugeordnet werden.");
   await db.insert(revenueJobs).values({
     dedupeKey:`ai-influenza-event:${orderId}:inbound-checkout`,kind:"ai-influenza-event",status:"completed",
     payload:{businessUnit:"ai-influenza-team",orderId,event:"inbound-checkout-created",step:"payment-pending",at:new Date().toISOString()},
   }).onConflictDoNothing({target:revenueJobs.dedupeKey});
-  return {job,payload,package:pkg};
+  return {job:existing,payload:existingOrder,package:pkg};
 }
 
 export async function listAiInfluenzaOrders(limit=100){

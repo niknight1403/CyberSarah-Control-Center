@@ -89,6 +89,7 @@ export default function AiInfluenzaTeamScreen(){
             <StatusChip label={media.data?.video.available?"Video bereit":"Video prüfen"} accent={media.data?.video.available?"green":"amber"}/>
             <StatusChip label={isAdmin?"Admin Control":"Customer View"} accent={isAdmin?"cyan":"blue"}/>
           </View>
+          {isAdmin && <GlowButton label="Growth-Piloten verwalten" accent="cyan" onPress={()=>router.push("/growth-pilots")}/>}
           <GlowButton label="Persona-Kits öffnen" accent="cyan" variant="secondary" onPress={()=>router.push("/persona-kit")}/>
         </GlassCard>
 

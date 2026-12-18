@@ -14,7 +14,7 @@ import { ENV } from "./_core/env";
 import { sdk } from "./_core/sdk";
 import * as db from "./db";
 import { dispatchTransactionalEmail } from "./email-service";
-import { ensureAiInfluenzaCustomerNode } from "./ai-influenza-team-service";
+import { createAiInfluenzaInboundOrder, ensureAiInfluenzaCustomerNode } from "./ai-influenza-team-service";
 import {
   MAGIC_LINK_TTL_MS,
   buildMagicLinkUrl,
@@ -79,13 +79,20 @@ export async function provisionGuestAccountAfterPurchase(
 
   // Kundenknoten anlegen, damit Paket und Auftrag am Konto haengen.
   try {
-    await ensureAiInfluenzaCustomerNode({
+    const node = await ensureAiInfluenzaCustomerNode({
       openId,
       name: account?.name ?? guestDisplayName(purchase.email),
       email: purchase.email,
       packageId: purchase.packageId as never,
     });
+    if (purchase.packageId === "starter") {
+      if (!purchase.orderId) throw new Error("Starter-Bestellreferenz fehlt.");
+      await createAiInfluenzaInboundOrder({
+        orderId: purchase.orderId, packageId: "starter", customerNodeKey: node.nodeKey, createdByOpenId: openId,
+      });
+    }
   } catch (error) {
+    if (purchase.packageId === "starter") throw error;
     console.error(
       `[guest-checkout] Kundenknoten fehlgeschlagen für ${purchase.orderId ?? "unbekannt"}: ${error instanceof Error ? error.message : String(error)}`,
     );

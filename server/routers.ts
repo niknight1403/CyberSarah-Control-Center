@@ -1,3 +1,4 @@
+import { serviceSalesRouter } from "./service-sales-router";
 import { COOKIE_NAME } from "../shared/const.js";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { accountRouter } from "./account-router";
@@ -195,6 +196,7 @@ export const appRouter = router({
   revenueIntegrations: revenueIntegrationsRouter,
   facelessChannel: facelessChannelRouter,
   aiInfluenzaTeam: aiInfluenzaTeamRouter,
+  serviceSales: serviceSalesRouter,
   cxWorkforce: cxWorkforceRouter,
   gxpGovernance: gxpGovernanceRouter,
   auth: router({

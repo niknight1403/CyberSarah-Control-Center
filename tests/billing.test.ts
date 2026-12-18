@@ -196,7 +196,7 @@ describe("Stripe-Webhook-Härtung (Sprint 278)", () => {
     vi.stubEnv("STRIPE_PRICE_ID", "price_gueltig");
     vi.stubEnv("APP_BASE_URL", "https://app.cybersarah-ki.com");
     const { processStripeWebhook, StripeWebhookSignatureError } = await import("../server/billing");
-    const event = JSON.stringify({ id: "evt_dup", type: "irgendwas.anders", data: { object: {} } });
+    const event = JSON.stringify({ id: "evt_dup", livemode: true, type: "irgendwas.anders", data: { object: {} } });
     const signature = signTestPayload(event);
     const seen = new Set<string>();
     const mark = (id: string) => {
@@ -219,7 +219,7 @@ describe("Stripe-Webhook-Härtung (Sprint 278)", () => {
     vi.stubEnv("APP_BASE_URL", "https://app.cybersarah-ki.com");
     const { processStripeWebhook, StripeWebhookProcessingError } = await import("../server/billing");
     const event = JSON.stringify({
-      id: "evt_retry_after_failure_2026", type: "invoice.payment_failed",
+      id: "evt_retry_after_failure_2026", livemode: false, type: "invoice.payment_failed",
       data: { object: { parent: null } },
     });
     const signature = signTestPayload(event);
@@ -255,7 +255,7 @@ describe("Stripe-Webhook-Härtung (Sprint 278)", () => {
     vi.stubEnv("STRIPE_PRICE_ID", "price_gueltig");
     vi.stubEnv("APP_BASE_URL", "https://app.cybersarah-ki.com");
     const { processStripeWebhook, StripeWebhookProcessingError } = await import("../server/billing");
-    const event = JSON.stringify({ id: "evt_pay_fail", type: "invoice.payment_failed", data: { object: { parent: null } } });
+    const event = JSON.stringify({ id: "evt_pay_fail", livemode: true, type: "invoice.payment_failed", data: { object: { parent: null } } });
     const signature = signTestPayload(event);
     const alerts: string[] = [];
     const result = await processStripeWebhook(Buffer.from(event), signature, {

@@ -1,3 +1,4 @@
+import { getAiPersonaId } from "../lib/ai-persona-catalog";
 /**
  * Persistenz der Erstgespraech-Anfragen von der oeffentlichen Verkaufsseite.
  *
@@ -137,6 +138,7 @@ export type AiInfluenzaIntroRequestRecord = {
   preferredWindow: AiInfluenzaIntroWindow;
   preferredWindowLabel: string;
   goal: string;
+  persona?: ReturnType<typeof getAiPersonaId>;
   leadNodeKey: string | null;
   leadScore: number | null;
   leadTier: string | null;
@@ -218,6 +220,7 @@ export async function createAiInfluenzaIntroRequest(
           packageId: parsed.value.packageId,
           preferredWindow: parsed.value.preferredWindow,
           goal: parsed.value.goal,
+          persona: getAiPersonaId((raw as { persona?: unknown })?.persona),
         },
       },
     })
@@ -293,6 +296,7 @@ function toIntroRequestRecord(row: {
     preferredWindow: safeWindow,
     preferredWindowLabel: AI_INFLUENZA_INTRO_WINDOW_LABELS[safeWindow],
     goal: typeof request.goal === "string" ? request.goal : "",
+    persona: getAiPersonaId(request.persona),
     leadNodeKey: typeof payload.leadNodeKey === "string" ? payload.leadNodeKey : null,
     leadScore: typeof payload.leadScore === "number" ? payload.leadScore : null,
     leadTier: typeof payload.leadTier === "string" ? payload.leadTier : null,

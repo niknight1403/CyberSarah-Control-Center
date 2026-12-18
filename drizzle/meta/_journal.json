@@ -309,6 +309,13 @@
       "when": 1795555000000,
       "tag": "0043_gxp_audit_ledger",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1795556000000,
+      "tag": "0044_service_sales",
+      "breakpoints": true
     }
   ]
 }
