@@ -8,6 +8,7 @@ import { AiCore } from "@/components/glass/ai-core";
 import { GlassCard, GlowButton, StatusChip } from "@/components/glass/glass-primitives";
 import { AutonomousDraftsCard } from "@/components/glass/autonomous-drafts";
 import { RevenueSystemTabs, type RevenueSystemItem } from "@/components/glass/revenue-system-tabs";
+import { CreatorPrepPanel } from "@/components/glass/creator-prep-panel";
 import { RdLabPanel } from "@/components/glass/rd-lab-panel";
 import { RevenueAutopilotCard } from "@/components/glass/revenue-autopilot-card";
 import { NavDrawer, NavDrawerButton, useNavDrawer } from "@/components/responsive/nav-drawer";
@@ -256,7 +257,7 @@ export default function RevenueOsScreen() {
           {showMissionControl ? <><MissionControl /><RdLabPanel /></> : null}
           <RevenueAutopilotCard />
           <RevenueAreaAutopilot area={section} />
-          {section === "influencer" ? <InfluencerSection /> : <OtherSection section={section} />}
+          {section === "influencer" ? <><CreatorPrepPanel /><InfluencerSection /></> : <OtherSection section={section} />}
         </ScrollView>
       </ScreenContainer>
       <NavDrawer {...navDrawer.drawerProps} />

@@ -42,54 +42,56 @@ export type AssetPackMutationResult =
   | { ok: true; packs: AssetPack[] }
   | { ok: false; error: string; retryHint: string | null };
 
-/** Pack anlegen — Grenzen werden ehrlich erzwungen, nicht still gekappt. */
+async function mutatePacks(openId: string, operation: (packs: AssetPack[]) => AssetPackMutationResult) {
+  let result: AssetPackMutationResult | undefined;
+  await db.updateModelRouterSettingAtomic<AssetPack[]>(assetPacksKey(openId), raw => {
+    const packs = parseStoredPacks(raw);
+    result = operation(packs);
+    return result.ok ? result.packs : packs;
+  });
+  return result!;
+}
+
+/** Add a deterministic inactive pack, without replacing an active pack or user edits. */
+export async function savePreparedCreatorPack(openId: string, pack: AssetPack): Promise<"created"|"existing"|"full"> {
+  let outcome: "created"|"existing"|"full" = "full";
+  await mutatePacks(openId, packs => {
+    if (packs.some(item => item.id === pack.id)) { outcome = "existing"; return { ok: true, packs }; }
+    if (packs.length >= ASSET_PACK_LIMITS.maxPacksPerUser) return { ok: true, packs };
+    outcome = "created";
+    return { ok: true, packs: [...packs, { ...pack, active: false }] };
+  });
+  return outcome;
+}
+
 export async function createAssetPack(
   openId: string,
   input: { kind?: unknown; name?: unknown; promptModifiers?: unknown; fallbackColors?: unknown },
 ): Promise<AssetPackMutationResult> {
-  const existing = await listAssetPacksForUser(openId);
-  if (existing.length >= ASSET_PACK_LIMITS.maxPacksPerUser) {
-    return {
-      ok: false,
-      error: `Maximal ${ASSET_PACK_LIMITS.maxPacksPerUser} Packs pro Konto.`,
-      retryHint: "Alte Packs löschen, dann neu anlegen.",
-    };
-  }
   const validation = validateAssetPackInput(input);
   if (!validation.ok) return validation;
-  // Aktivieren eines Packs deaktiviert ältere aktive Packs derselben Art —
-  // deterministisch: genau ein aktives Outfit- und Sets-Pack pro Render.
-  const next = existing.map((p) =>
-    p.active && p.kind === (input.kind as AssetPackKind) ? { ...p, active: false } : p,
-  );
-  next.push(validation.pack);
-  await saveAssetPacksForUser(openId, next);
-  return { ok: true, packs: next };
-}
-
-/** Pack aktivieren (deaktiviert Geschwister derselben Art) oder deaktivieren. */
-export async function setAssetPackActive(
-  openId: string,
-  packId: string,
-  active: boolean,
-): Promise<AssetPackMutationResult> {
-  const existing = await listAssetPacksForUser(openId);
-  const target = existing.find((p) => p.id === packId);
-  if (!target) return { ok: false, error: "Pack nicht gefunden.", retryHint: null };
-  const next = existing.map((p) => {
-    if (p.id === packId) return { ...p, active };
-    if (active && p.kind === target.kind) return { ...p, active: false };
-    return p;
+  return mutatePacks(openId, existing => {
+    if (existing.length >= ASSET_PACK_LIMITS.maxPacksPerUser) return {
+      ok: false, error: `Maximal ${ASSET_PACK_LIMITS.maxPacksPerUser} Packs pro Konto.`,
+      retryHint: "Alte Packs löschen, dann neu anlegen.",
+    };
+    return { ok: true, packs: [...existing.map(p =>
+      p.active && p.kind === validation.pack.kind ? { ...p, active: false } : p), validation.pack] };
   });
-  await saveAssetPacksForUser(openId, next);
-  return { ok: true, packs: next };
 }
 
-/** Pack löschen — endgültig, aber für dieselbe Eingabe reproduzierbar neu anlegbar. */
+export async function setAssetPackActive(openId: string, packId: string, active: boolean): Promise<AssetPackMutationResult> {
+  return mutatePacks(openId, packs => {
+    const target = packs.find(p => p.id === packId);
+    if (!target) return { ok: false, error: "Pack nicht gefunden.", retryHint: null };
+    return { ok: true, packs: packs.map(p => p.id === packId ? { ...p, active } :
+      active && p.kind === target.kind ? { ...p, active: false } : p) };
+  });
+}
+
 export async function deleteAssetPack(openId: string, packId: string): Promise<AssetPackMutationResult> {
-  const existing = await listAssetPacksForUser(openId);
-  const next = existing.filter((p) => p.id !== packId);
-  if (next.length === existing.length) return { ok: false, error: "Pack nicht gefunden.", retryHint: null };
-  await saveAssetPacksForUser(openId, next);
-  return { ok: true, packs: next };
+  return mutatePacks(openId, packs => {
+    const remaining = packs.filter(p => p.id !== packId);
+    return remaining.length === packs.length ? { ok: false, error: "Pack nicht gefunden.", retryHint: null } : { ok: true, packs: remaining };
+  });
 }

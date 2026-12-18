@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-import { protectedProcedure, router } from "./_core/trpc";
+import { creatorPrepOverview, prepareLatestCreatorOffer, setCreatorPrepMode } from "./creator-prep-service";
+import { adminProcedure, protectedProcedure, router } from "./_core/trpc";
 import {
   activePacksForUser,
   createAssetPack,
@@ -15,6 +16,11 @@ import { mediaPipelineStatus } from "./media-pipeline";
  * Alle Operationen sind nutzer-scoped: ctx.user.openId, niemals global.
  */
 export const assetPacksRouter = router({
+  creatorPrep: adminProcedure.query(({ ctx }) => creatorPrepOverview(ctx.user!.openId)),
+  setCreatorPrep: adminProcedure.input(z.object({ area: z.enum(["assets","scripts"]), enabled: z.boolean() }).strict())
+    .mutation(({ input, ctx }) => setCreatorPrepMode(ctx.user!.openId, input.area, input.enabled)),
+  runCreatorPrep: adminProcedure.input(z.object({ area: z.enum(["assets","scripts"]) }).strict())
+    .mutation(({ input, ctx }) => prepareLatestCreatorOffer(ctx.user!.openId, input.area)),
   /** Alle Packs des Nutzers + die aktuell für den nächsten Render wirksamen. */
   list: protectedProcedure.query(async ({ ctx }) => {
     const packs = await listAssetPacksForUser(ctx.user.openId);
