@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   jsonb,
   integer,
@@ -9,8 +11,10 @@ import {
   serial,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   varchar,
+  uuid,
 } from "drizzle-orm/pg-core";
 
 /**
@@ -1357,3 +1361,69 @@ export const starterServiceCosts = pgTable("starter_service_costs", {
   toolCents: integer("tool_cents").notNull(),
   supportMinutes: integer("support_minutes").notNull(),
 });
+
+/** R&D proposals are separate from live offers and executable capabilities. */
+export const rdResearchHypotheses = pgTable("rd_research_hypotheses", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  kind: text("kind").notNull(),
+  slug: varchar("slug", { length: 120 }).notNull(),
+  title: varchar("title", { length: 180 }).notNull(),
+  summary: text("summary").notNull(),
+  evidence: jsonb("evidence").$type<Record<string, unknown>>().notNull().default({}),
+  scoreDemand: integer("score_demand"),
+  scoreMargin: integer("score_margin"),
+  scoreFeasibility: integer("score_feasibility"),
+  scoreRisk: integer("score_risk"),
+  compositeScore: integer("composite_score"),
+  stage: text("stage").notNull().default("DISCOVERED"),
+  sourceExecutionId: integer("source_execution_id").references(() => agentExecutions.id, { onDelete: "restrict" }),
+  approvalId: integer("approval_id").unique().references(() => approvals.id, { onDelete: "restrict" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  unique("rd_hypothesis_kind_slug").on(t.kind, t.slug),
+  index("rd_hypothesis_stage_score").on(t.stage, t.compositeScore.desc()),
+  check("rd_hypothesis_kind", sql`${t.kind} IN ('catalog','revenue_model','niche','tool','feature','plugin')`),
+  check("rd_hypothesis_stage", sql`${t.stage} IN ('DISCOVERED','SCORED','SANDBOXED','PENDING_APPROVAL','PROMOTED','REJECTED','ARCHIVED')`),
+  check("rd_hypothesis_approval_link", sql`${t.stage} NOT IN ('PENDING_APPROVAL','PROMOTED','REJECTED') OR ${t.approvalId} IS NOT NULL`),
+  check("rd_demand_range", sql`${t.scoreDemand} BETWEEN 0 AND 100`),
+  check("rd_margin_range", sql`${t.scoreMargin} BETWEEN 0 AND 100`),
+  check("rd_feasibility_range", sql`${t.scoreFeasibility} BETWEEN 0 AND 100`),
+  check("rd_risk_range", sql`${t.scoreRisk} BETWEEN 0 AND 100`),
+  check("rd_score_range", sql`${t.compositeScore} BETWEEN 0 AND 100`),
+]);
+
+export const rdCatalogDrafts = pgTable("rd_catalog_drafts", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  hypothesisId: uuid("hypothesis_id").notNull().references(() => rdResearchHypotheses.id, { onDelete: "restrict" }),
+  sku: varchar("sku", { length: 100 }).notNull().unique(),
+  name: varchar("name", { length: 180 }).notNull(),
+  billingModel: text("billing_model").notNull(),
+  priceCents: integer("price_cents"),
+  targetMarginBps: integer("target_margin_bps"),
+  offerCopy: jsonb("offer_copy").$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  check("rd_catalog_billing", sql`${t.billingModel} IN ('one_time','subscription','pay_per_outcome','rev_share')`),
+  check("rd_price_nonnegative", sql`${t.priceCents} >= 0`),
+  check("rd_catalog_margin", sql`${t.targetMarginBps} BETWEEN 0 AND 10000`),
+]);
+
+/** This catalog stores inert manifests only. Live activation belongs to the reviewed capability registry. */
+export const rdPluginManifests = pgTable("rd_plugin_manifests", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  hypothesisId: uuid("hypothesis_id").notNull().references(() => rdResearchHypotheses.id, { onDelete: "restrict" }),
+  pluginKey: varchar("plugin_key", { length: 100 }).notNull(),
+  version: varchar("version", { length: 32 }).notNull(),
+  runtime: text("runtime").notNull(),
+  manifest: jsonb("manifest").$type<Record<string, unknown>>().notNull(),
+  checksumSha256: varchar("checksum_sha256", { length: 64 }).notNull(),
+  sandboxStatus: text("sandbox_status").notNull().default("UNTESTED"),
+  approvalId: integer("approval_id").unique().references(() => approvals.id, { onDelete: "restrict" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  unique("rd_plugin_key_version").on(t.pluginKey, t.version),
+  check("rd_plugin_runtime", sql`${t.runtime} IN ('webhook_connector','prompt_recipe','crm_adapter','pricing_rule')`),
+  check("rd_manifest_digest", sql`${t.checksumSha256} ~ '^[0-9a-f]{64}$'`),
+  check("rd_plugin_sandbox", sql`${t.sandboxStatus} IN ('UNTESTED','PASS','WARN','FAIL')`),
+]);

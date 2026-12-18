@@ -316,6 +316,13 @@
       "when": 1795556000000,
       "tag": "0044_service_sales",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1795557000000,
+      "tag": "0045_agent_rd_lab",
+      "breakpoints": true
     }
   ]
 }
