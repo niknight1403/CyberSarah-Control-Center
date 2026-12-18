@@ -13,11 +13,12 @@
  */
 
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
+import { proveMp4Preview, type Mp4PreviewProof } from "./mp4-preview-proof";
 import * as db from "./db";
 import { generateSceneImageForPipeline } from "./image-generation";
 import { synthesizeSpeech } from "./tts";
@@ -70,13 +71,16 @@ function kvCacheAdapter(): VideoCacheAdapter {
 /** Ehrlicher Fähigkeits-Check: ist ffmpeg in dieser Umgebung installiert? */
 export async function probeFfmpeg(): Promise<VideoCapabilityProbe> {
   try {
-    const { stdout } = await run("ffmpeg", ["-version"], { timeout: 10_000 });
+    const [{ stdout }] = await Promise.all([
+      run("ffmpeg", ["-version"], { timeout: 10_000 }),
+      run("ffprobe", ["-version"], { timeout: 10_000 }),
+    ]);
     const version = stdout.split("\n")[0]?.trim().slice(0, 80) ?? "unbekannte Version";
     return { available: true, version };
   } catch {
     return {
       available: false,
-      reason: "ffmpeg ist in dieser Laufzeitumgebung nicht installiert — Video-Assembly ehrlich nicht verfügbar.",
+      reason: "ffmpeg oder ffprobe fehlt in dieser Laufzeitumgebung — Video-Assembly ehrlich nicht verfügbar.",
     };
   }
 }
@@ -124,6 +128,7 @@ export type GenerateVideoResult =
       ok: true;
       source: "cache" | "render";
       dataUrl: string;
+      previewProof: Mp4PreviewProof;
       /** Local preview only until a verified public media-storage adapter is configured. */
       publishable: false;
       deliveryStatus: "local_preview_only";
@@ -245,10 +250,18 @@ export async function renderVideoRun(
     }
 
     const { readFile } = await import("node:fs/promises");
+    const info = await stat(finalPath).catch(() => null);
+    if (!info?.isFile() || info.size > VIDEO_LIMITS.maxVideoBytes) {
+      return { ok: false, reason: "Keine gültige MP4-Datei innerhalb der Größenobergrenze.", retryHint: "Render erneut ausführen.", configured: true };
+    }
     const bytes = await readFile(finalPath);
     if (bytes.byteLength === 0) return { ok: false, reason: "ffmpeg lieferte ein leeres Video.", retryHint: "Erneut senden.", configured: true };
     if (bytes.byteLength > VIDEO_LIMITS.maxVideoBytes) {
       return { ok: false, reason: `Video überschreitet die Größenobergrenze (${Math.round(bytes.byteLength / 1024 / 1024)} MB).`, retryHint: "Text kürzen.", configured: true };
+    }
+    const previewProof = await proveMp4Preview(bytes);
+    if (!previewProof) {
+      return { ok: false, reason: "Das MP4 konnte nicht vollständig geprüft und dekodiert werden.", retryHint: "Render erneut ausführen.", configured: true };
     }
     const visualNote =
       imageStats.fluxImages > 0
@@ -258,12 +271,13 @@ export async function renderVideoRun(
     return {
       ok: true,
       source: "render",
+      previewProof,
       dataUrl: `data:video/mp4;base64,${bytes.toString("base64")}`,
       publishable: false,
       deliveryStatus: "local_preview_only",
       note: `${script.scenes.length} Szenen, ~${script.estimatedTotalSeconds}s, 1080p mit Untertiteln — ${visualNote}, Stimme ${input.voice}. ${describePacksInNote(deps.packs ?? { outfit: null, sets: null })}.`,
       sceneCount: script.scenes.length,
-      totalSeconds: script.estimatedTotalSeconds,
+      totalSeconds: previewProof.seconds,
       sceneImages: imageStats,
     };
   } finally {
@@ -294,16 +308,20 @@ export async function generateVideoForUser(
   const cache = kvCacheAdapter();
   const cacheKey = buildVideoCacheKey({ source: input.text.trim(), voice, packsSignature: packsSignature(packs) });
   const cached = await cache.get(cacheKey);
-  if (cached && cached.base64Mp4) {
+  const cachedProof = cached && typeof cached.base64Mp4 === "string" &&
+      cached.base64Mp4.length <= 4 * Math.ceil(VIDEO_LIMITS.maxVideoBytes / 3)
+    ? await proveMp4Preview(Buffer.from(cached.base64Mp4, "base64")) : null;
+  if (cached && cachedProof) {
     return {
       ok: true,
       source: "cache",
+      previewProof: cachedProof,
       dataUrl: `data:video/mp4;base64,${cached.base64Mp4}`,
       publishable: false,
       deliveryStatus: "local_preview_only",
       note: `Aus dem Video-Cache (${Math.round(cached.bytes / 1024 / 1024)} MB, ${cached.sceneCount} Szenen, ~${cached.totalSeconds}s).`,
       sceneCount: cached.sceneCount,
-      totalSeconds: cached.totalSeconds,
+      totalSeconds: cachedProof.seconds,
       sceneImages: cached.sceneImages ?? { fluxImages: 0, gradientFallback: cached.sceneCount },
     };
   }
@@ -319,7 +337,7 @@ export async function generateVideoForUser(
 
   await cache.set(cacheKey, {
     base64Mp4: result.dataUrl.slice(result.dataUrl.indexOf(",") + 1),
-    bytes: Math.round((result.dataUrl.length * 3) / 4),
+    bytes: result.previewProof.bytes,
     createdAt: new Date().toISOString(),
     sceneCount: result.sceneCount,
     totalSeconds: result.totalSeconds,
