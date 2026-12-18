@@ -53,7 +53,12 @@ describe("influencer reach engine (Sprint 364)", () => {
     expect(() => planInfluencerCampaign("x".repeat(501), "umsatz")).toThrow();
   });
 
-  it("kennt Plattform-Faktoren fuer alle sechs Personas", () => {
+  it("ordnet Produktdemos Jules und Kaufberatung Nika zu", () => {
+    expect(planInfluencerCampaign("Produktdemo als Karussell mit Produktbildern", "wachstum").focusPersona).toBe("jules");
+    expect(planInfluencerCampaign("FAQ und Kaufberatung zu Produktfragen", "umsatz").focusPersona).toBe("nika");
+  });
+
+  it("kennt Plattform-Faktoren fuer alle acht Personas", () => {
     for (const persona of INFLUENCER_PERSONAS) {
       const id = persona.id as InfluencerPersonaId;
       expect(scoreCampaignFit(id, "instagram", "Produkt", "aufmerksamkeit")).toBeGreaterThanOrEqual(0);

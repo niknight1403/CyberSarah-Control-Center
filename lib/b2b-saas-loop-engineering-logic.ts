@@ -38,7 +38,7 @@ const clamp=(n:number,min=0,max=100)=>Math.max(min,Math.min(max,Number.isFinite(
 
 function personaScores(item:B2BPriority):Record<InfluencerPersonaId,number>{
   const base:Record<InfluencerPersonaId,number>={
-    nova:20,mira:20,juno:35,lina:15,kaya:15,zara:20,
+    nova:20,mira:20,juno:35,lina:15,kaya:15,zara:20,jules:10,nika:10,
   };
   if(item.kind==="company"||item.kind==="lead"){base.juno+=25;base.nova+=12;base.zara+=8;}
   if(item.kind==="customer"){base.juno+=22;base.kaya+=12;base.lina+=8;}

@@ -1,11 +1,14 @@
 /** Public editorial catalog. No purchaser data, external IDs or delegated actions. */
-export const AI_PERSONA_IDS = ["mira", "jules", "nika"] as const;
+import { getInfluencerPersona, type InfluencerPersonaId } from "./influencer-persona-logic";
+
+// Only these editorial personas currently have an approved checkout mapping.
+export const AI_PERSONA_IDS = ["mira", "jules", "nika"] as const satisfies readonly InfluencerPersonaId[];
 export type AiPersonaId = (typeof AI_PERSONA_IDS)[number];
 
 export const AI_PERSONAS = {
-  mira: { name: "Mira", format: "Produkt-Erklärclips", packageId: "growth" },
-  jules: { name: "Jules", format: "Bildserien und Karussells", packageId: "starter" },
-  nika: { name: "Nika", format: "FAQ und Kaufberatung", packageId: "starter" },
+  mira: { name: getInfluencerPersona("mira")!.name, format: "Produkt-Erklärclips", packageId: "growth" },
+  jules: { name: getInfluencerPersona("jules")!.name, format: "Bildserien und Karussells", packageId: "starter" },
+  nika: { name: getInfluencerPersona("nika")!.name, format: "FAQ und Kaufberatung", packageId: "starter" },
 } as const satisfies Record<AiPersonaId, { name: string; format: string; packageId: "starter" | "growth" }>;
 
 export function getAiPersonaId(value: unknown): AiPersonaId | null {

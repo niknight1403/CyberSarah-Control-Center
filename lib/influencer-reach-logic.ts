@@ -1,5 +1,5 @@
 /**
- * Sprint 364 — Reichweiten- & Revenue-Engine fuer die 6 KI-Influencer-
+ * Sprint 364 — Reichweiten- & Revenue-Engine fuer die 8 KI-Influencer-
  * Personas (rein, deterministisch, keine Netzwerk- oder LLM-Calls).
  *
  * Datenfluss:
@@ -27,7 +27,7 @@ export const MAX_POSTS_PER_PERSONA_PER_DAY = 3;
 export const MAX_CAMPAIGN_DAYS = 30;
 export const MAX_SUPPORTING_PERSONAS = 3;
 
-/** Plattform-Faktor: 10 = sehr wirksam in der Nische, 1 = schwach. */
+/** Redaktionelle Startgewichte, keine gemessene Reichweite. */
 export const PLATFORM_EFFECTIVENESS: Record<InfluencerPersonaId, Record<InfluencerPlatform, number>> = {
   nova: { instagram: 8, tiktok: 7, linkedin: 9, x: 9, threads: 7, bluesky: 8 },
   mira: { instagram: 9, tiktok: 8, linkedin: 6, x: 5, threads: 8, bluesky: 6 },
@@ -35,6 +35,8 @@ export const PLATFORM_EFFECTIVENESS: Record<InfluencerPersonaId, Record<Influenc
   lina: { instagram: 10, tiktok: 9, linkedin: 4, x: 4, threads: 7, bluesky: 5 },
   kaya: { instagram: 7, tiktok: 8, linkedin: 9, x: 8, threads: 5, bluesky: 6 },
   zara: { instagram: 9, tiktok: 10, linkedin: 5, x: 7, threads: 8, bluesky: 7 },
+  jules: { instagram: 9, tiktok: 8, linkedin: 6, x: 5, threads: 6, bluesky: 6 },
+  nika: { instagram: 7, tiktok: 7, linkedin: 7, x: 6, threads: 8, bluesky: 7 },
 };
 
 /** Zielgewichte je Kanalziel (Aufmerksamkeit vs. Umsatz). */
@@ -52,6 +54,8 @@ const NICHE_KEYWORDS: Record<InfluencerPersonaId, string[]> = {
   lina: ["produktivität", "organisation", "alltag", "lifestyle", "planer", "routine"],
   kaya: ["finanz", "investier", "geld", "sparen", "etf", "budget", "wirtschaft"],
   zara: ["creator", "content", "publikum", "community", "monetarisier", "aufmerksamkeit", "social media"],
+  jules: ["produktdemo", "karussell", "produktbilder", "funktionsvergleich"],
+  nika: ["faq", "kaufberatung", "kaufkriterien", "produktfragen"],
 };
 
 /** Zielnischen mit besonderer Kauafkafft (Conversion-Vorsprung). */

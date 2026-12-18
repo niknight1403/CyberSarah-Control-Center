@@ -22,6 +22,8 @@ describe("persona catalog", () => {
     expect(getAiPersonaId(["mira", "jules"])).toBeNull();
     expect(getAiPersonaId("buyer@example.invalid")).toBeNull();
     for (const id of AI_PERSONA_IDS) expect(personaCheckoutAttribution(id, AI_PERSONAS[id].packageId)).toBe(id);
+    expect(personaCheckoutAttribution("nova", "starter")).toBeNull();
+    expect(personaCheckoutAttribution("zara", "growth")).toBeNull();
     expect(personaCheckoutAttribution("mira", "starter")).toBeNull();
     expect(personaCheckoutAttribution("jules", "elite")).toBeNull();
   });

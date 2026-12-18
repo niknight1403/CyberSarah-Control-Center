@@ -18,7 +18,7 @@ type Section = "influencer" | "hara" | "saas" | "loop";
 type Accent = "cyan" | "purple" | "magenta" | "blue" | "green" | "amber";
 
 const PERSONA_ACCENTS: Record<InfluencerPersonaId, Accent> = {
-  nova: "cyan", mira: "purple", juno: "magenta", lina: "blue", kaya: "green", zara: "amber",
+  nova: "cyan", mira: "purple", juno: "magenta", lina: "blue", kaya: "green", zara: "amber", jules: "purple", nika: "cyan",
 };
 
 const SECTIONS = [
@@ -79,7 +79,7 @@ function InfluencerSection() {
   const accent = PERSONA_ACCENTS[selected.id];
 
   return <>
-    <View style={styles.sectionHeading}><View style={styles.headingCopy}><Text style={styles.sectionTitle}>KI-Influencer-Persönlichkeiten</Text><Text style={styles.sectionDescription}>Sechs eigenständige, klar als KI gekennzeichnete Creator-Persönlichkeiten mit Zielgruppe, Mission und Content-Säulen.</Text></View><StatusChip label={`${INFLUENCER_PERSONAS.length} verfügbar`} accent="green" live /></View>
+    <View style={styles.sectionHeading}><View style={styles.headingCopy}><Text style={styles.sectionTitle}>KI-Influencer-Persönlichkeiten</Text><Text style={styles.sectionDescription}>Acht eigenständige, klar als KI gekennzeichnete Creator-Persönlichkeiten mit Zielgruppe, Mission und Content-Säulen.</Text></View><StatusChip label={`${INFLUENCER_PERSONAS.length} verfügbar`} accent="green" live /></View>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.personaRow}>
       {INFLUENCER_PERSONAS.map((persona) => {
         const personaAccent = PERSONA_ACCENTS[persona.id];
