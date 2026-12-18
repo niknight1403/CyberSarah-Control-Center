@@ -29,6 +29,7 @@ import { integrationsRouter } from "./integrations-router";
 import { capabilityCatalogRouter } from "./capability-catalog-router";
 import { creatorCapabilitiesRouter } from "./creator-capabilities-router";
 import { creatorCommercialDraftsRouter } from "./creator-commercial-drafts-router";
+import { rdLabRouter } from "./rd-lab-router";
 import { integrationHealthRouter } from "./integration-health-router";
 import { hubDraftsRouter } from "./hub-drafts-router";
 import { revenueDiscoveryRouter } from "./revenue-discovery-router";
@@ -103,6 +104,7 @@ export const appRouter = router({
   system: systemRouter,
   agents: agentsRouter,
   revenue: revenueRouter,
+  rdLab: rdLabRouter,
   integrations: integrationsRouter,
   capabilityCatalog: capabilityCatalogRouter,
   creatorCapabilities: creatorCapabilitiesRouter,
