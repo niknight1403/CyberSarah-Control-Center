@@ -17,9 +17,9 @@ import { mediaPipelineStatus } from "./media-pipeline";
  */
 export const assetPacksRouter = router({
   creatorPrep: adminProcedure.query(({ ctx }) => creatorPrepOverview(ctx.user!.openId)),
-  setCreatorPrep: adminProcedure.input(z.object({ area: z.enum(["assets","scripts"]), enabled: z.boolean() }).strict())
+  setCreatorPrep: adminProcedure.input(z.object({ area: z.enum(["assets","scripts","channelDrafts"]), enabled: z.boolean() }).strict())
     .mutation(({ input, ctx }) => setCreatorPrepMode(ctx.user!.openId, input.area, input.enabled)),
-  runCreatorPrep: adminProcedure.input(z.object({ area: z.enum(["assets","scripts"]) }).strict())
+  runCreatorPrep: adminProcedure.input(z.object({ area: z.enum(["assets","scripts","channelDrafts"]) }).strict())
     .mutation(({ input, ctx }) => prepareLatestCreatorOffer(ctx.user!.openId, input.area)),
   /** Alle Packs des Nutzers + die aktuell für den nächsten Render wirksamen. */
   list: protectedProcedure.query(async ({ ctx }) => {

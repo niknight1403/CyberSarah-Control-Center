@@ -14,6 +14,6 @@ describe("Creator preparation", () => {
     expect(draft).toMatchObject({ status: "DRAFT", publishable: false, seconds: 25 });
     expect(draft?.scenes.reduce((n, scene) => n + scene.seconds, 0)).toBe(25);
     expect(buildProductScriptDraft({ id: 8, name: "Katalogpaket", kind: "digital", status: "active" }, "nika")).toBeNull();
-    expect(readCreatorPrepModes({ assets: true, scripts: "yes" })).toEqual({ assets: true, scripts: false });
+    expect(readCreatorPrepModes({ assets: true, scripts: "yes" })).toEqual({ assets: true, scripts: false, channelDrafts: false });
   });
 });

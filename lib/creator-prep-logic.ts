@@ -1,10 +1,10 @@
 import { validateAssetPackInput, type AssetPack } from "./asset-packs-logic";
 import { getInfluencerPersona, type InfluencerPersonaId } from "./influencer-persona-logic";
 
-export type CreatorPrepModes = { assets: boolean; scripts: boolean };
+export type CreatorPrepModes = { assets: boolean; scripts: boolean; channelDrafts: boolean };
 export function readCreatorPrepModes(value: unknown): CreatorPrepModes {
   const o = value && typeof value === "object" ? value as Record<string, unknown> : {};
-  return { assets: o.assets === true, scripts: o.scripts === true };
+  return { assets: o.assets === true, scripts: o.scripts === true, channelDrafts: o.channelDrafts === true };
 }
 const styles: Record<InfluencerPersonaId, [string,string]> = {
   nova: ["00F2FE","0B0F19"], mira: ["9F7AEA","0B0F19"], juno: ["FF007F","0B0F19"],

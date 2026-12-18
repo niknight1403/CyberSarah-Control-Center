@@ -5,10 +5,18 @@ import { revenueOffers } from "../drizzle/schema";
 import { buildInactiveCreatorPack, buildProductScriptDraft, readCreatorPrepModes, type CreatorPrepModes } from "../lib/creator-prep-logic";
 import { planInfluencerCampaign } from "../lib/influencer-reach-logic";
 import { listAssetPacksForUser, savePreparedCreatorPack } from "./asset-packs";
+import { buildCreatorChannelDrafts } from "./creator-channel-draft-logic";
+import { creatorCapabilitySync } from "./creator-capability-sync-store";
 import { getDb, getModelRouterSetting, updateModelRouterSettingAtomic } from "./db";
 
 const modesKey = (actor: string) => `creator-prep.modes.${actor}`;
 const scriptsKey = (actor: string) => `creator-prep.scripts.${actor}`;
+const channelKey = (actor: string) => `creator-prep.channels.${actor}`;
+type ChannelDraft = NonNullable<Awaited<ReturnType<typeof buildCreatorChannelDrafts>>> & { key: string };
+function readChannelDrafts(raw: unknown): ChannelDraft[] {
+  return Array.isArray(raw) ? raw.slice(0, 20).filter(row => row && typeof row.key === "string" &&
+    row.status === "DRAFT" && row.publishable === false && Array.isArray(row.assets)) : [];
+}
 type Draft = NonNullable<ReturnType<typeof buildProductScriptDraft>> & { key: string };
 function getDrafts(raw: unknown): Draft[] {
   return Array.isArray(raw) ? raw.slice(0, 20).filter(row => row && typeof row.key === "string" &&
@@ -21,10 +29,10 @@ async function requireDb() {
 }
 export async function creatorPrepOverview(actor: string) {
   await requireDb();
-  const [modes, scripts, packs] = await Promise.all([
-    getModelRouterSetting<unknown>(modesKey(actor)), getModelRouterSetting<unknown>(scriptsKey(actor)), listAssetPacksForUser(actor),
+  const [modes, scripts, packs, channels] = await Promise.all([
+    getModelRouterSetting<unknown>(modesKey(actor)), getModelRouterSetting<unknown>(scriptsKey(actor)), listAssetPacksForUser(actor), getModelRouterSetting<unknown>(channelKey(actor)),
   ]);
-  return { modes: readCreatorPrepModes(modes), latestScript: getDrafts(scripts)[0] ?? null,
+  return { modes: readCreatorPrepModes(modes), latestScript: getDrafts(scripts)[0] ?? null, latestChannelDrafts: readChannelDrafts(channels)[0] ?? null,
     preparedPacks: packs.filter(pack => /^auto_studio_v1_[a-z]+$/.test(pack.id)).map(pack => ({ id: pack.id, name: pack.name, active: pack.active })) };
 }
 export function setCreatorPrepMode(actor: string, area: keyof CreatorPrepModes, enabled: boolean) {
@@ -32,12 +40,12 @@ export function setCreatorPrepMode(actor: string, area: keyof CreatorPrepModes, 
 }
 type Offer = { id: number; kind: string; name: string; status: string };
 export async function prepareCreatorOffer(actor: string, offer: Offer, manual?: keyof CreatorPrepModes): Promise<{
-  asset: "created" | "existing" | "full" | "skipped"; script: "created" | "existing" | "skipped";
+  asset: "created" | "existing" | "full" | "skipped"; script: "created" | "existing" | "skipped"; channels: "created" | "existing" | "blocked" | "skipped";
 }> {
-  if (offer.status !== "draft" || offer.name.trim().length < 3) return { asset: "skipped" as const, script: "skipped" as const };
-  const modes = manual ? { assets: manual === "assets", scripts: manual === "scripts" }
+  if (offer.status !== "draft" || offer.name.trim().length < 3) return { asset: "skipped" as const, script: "skipped" as const, channels: "skipped" as const };
+  const modes = manual ? { assets: manual === "assets", scripts: manual === "scripts", channelDrafts: manual === "channelDrafts" }
     : readCreatorPrepModes(await getModelRouterSetting<unknown>(modesKey(actor)));
-  if (!modes.assets && !modes.scripts) return { asset: "skipped" as const, script: "skipped" as const };
+  if (!modes.assets && !modes.scripts && !modes.channelDrafts) return { asset: "skipped" as const, script: "skipped" as const, channels: "skipped" as const };
   const persona = planInfluencerCampaign(offer.name, "umsatz", { days: 1 }).focusPersona;
   const pack = modes.assets ? buildInactiveCreatorPack(persona) : null;
   const asset = pack ? await savePreparedCreatorPack(actor, pack) : "skipped" as const;
@@ -52,7 +60,24 @@ export async function prepareCreatorOffer(actor: string, offer: Offer, manual?: 
       return [{ ...draft, key }, ...current].slice(0,20);
     });
   }
-  return { asset, script };
+  let channels: "created" | "existing" | "blocked" | "skipped" = "skipped";
+  if (modes.channelDrafts) {
+    try {
+      const { active, generation } = await creatorCapabilitySync.read();
+      const plan = await buildCreatorChannelDrafts(active, { offerId: offer.id, title: offer.name, personaId: persona });
+      if (!plan) channels = "blocked";
+      else {
+        const key = createHash("sha256").update(JSON.stringify([1, generation, offer.kind, plan.offerId, plan.title, persona])).digest("hex");
+        await updateModelRouterSettingAtomic<ChannelDraft[]>(channelKey(actor), old => {
+          const history = readChannelDrafts(old);
+          if (history.some(row => row.key === key)) { channels = "existing"; return history; }
+          channels = "created";
+          return [{ ...plan, key }, ...history].slice(0,20);
+        });
+      }
+    } catch { channels = "blocked"; }
+  }
+  return { asset, script, channels };
 }
 
 export async function prepareLatestCreatorOffer(actor: string, area: keyof CreatorPrepModes) {
