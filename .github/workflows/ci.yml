@@ -88,11 +88,13 @@ jobs:
       - name: Growth Pulse release safety gate
         run: npm run audit:growth
 
+      - name: ffmpeg und ffprobe bereitstellen (falls im Runner nicht vorhanden)
+        run: |
+          (command -v ffmpeg && command -v ffprobe) || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+
       - name: Deterministic test suite mit Coverage
         run: npm run test:coverage
 
-      - name: ffmpeg bereitstellen (falls im Runner nicht vorhanden)
-        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
       - name: Persona-Medien und Offline-Kits prüfen
         run: |
           node scripts/generate-persona-kit-content.mjs --check

@@ -1,6 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import {
   generateVideoForUser,
@@ -22,12 +23,19 @@ function memoryCache(): VideoCacheAdapter & { data: Map<string, VideoCacheEntry>
   };
 }
 
-/**
- * Fake-Assembler, der wie der echte ffmpeg aussieht: er schreibt echte
- * (kleine) Dateien an die Ausgabe-Pfade — nur so liest der Orchestrierer
- * realistische Bytes zurück.
- */
-function fakeAssembler(): VideoAssembler & { sceneRenders: number; concats: number; badRender: boolean } {
+// The orchestration tests inject scene/TTS providers, but the final bytes
+// must pass the real decoder. A local fixture keeps this independent of APIs.
+let validPreview: Buffer;
+beforeAll(() => {
+  validPreview = execFileSync("ffmpeg", [
+    "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=64x64:r=10",
+    "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "1",
+    "-c:v", "libx264", "-c:a", "aac", "-movflags", "frag_keyframe+empty_moov",
+    "-f", "mp4", "pipe:1",
+  ], { timeout: 15_000 });
+});
+
+function fakeAssembler(invalidOutput = false): VideoAssembler & { sceneRenders: number; concats: number; badRender: boolean } {
   const state = { sceneRenders: 0, concats: 0, badRender: false };
   return {
     get sceneRenders() { return state.sceneRenders; },
@@ -42,7 +50,7 @@ function fakeAssembler(): VideoAssembler & { sceneRenders: number; concats: numb
     },
     concat: async (input: { outputPath: string }) => {
       state.concats += 1;
-      await writeFile(input.outputPath, Buffer.from("final-video-bytes"));
+      await writeFile(input.outputPath, invalidOutput ? Buffer.from("final-video-bytes") : validPreview);
       return { ok: true };
     },
   };
@@ -77,7 +85,15 @@ describe("Render-Lauf mit injizierten Abhängigkeiten (Sprint 275)", () => {
       expect(result.deliveryStatus).toBe("local_preview_only");
       expect(result.dataUrl).toContain("data:video/mp4;base64,");
       expect(result.sceneCount).toBe(3);
+      expect(result.previewProof).toMatchObject({ width: 64, height: 64 });
     }
+  });
+
+  it("lehnt nicht dekodierbare Ausgabe auch bei erfolgreichem Assembler ab", async () => {
+    const result = await renderVideoRun({ text: VALID_TEXT, voice: DEFAULT_TTS_VOICE }, {
+      cache: memoryCache(), assembler: fakeAssembler(true), synthesize: await okTts(),
+    });
+    expect(result).toMatchObject({ ok: false, configured: true });
   });
 
   it("lehnt blockierte Eingaben vor jedem Rendern ab", async () => {
