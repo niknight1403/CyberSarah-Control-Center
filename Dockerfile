@@ -78,6 +78,8 @@ COPY --from=build /app/drizzle ./drizzle
 
 COPY --from=build /app/lib/render-deploy-logic.mjs ./lib/render-deploy-logic.mjs
 
+COPY --from=build /app/lib/migration-runner-logic.mjs ./lib/migration-runner-logic.mjs
+
 COPY --from=build /app/scripts/run-drizzle-migrations.mjs ./scripts/run-drizzle-migrations.mjs
 
 EXPOSE 8000
