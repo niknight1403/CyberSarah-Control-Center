@@ -12,6 +12,7 @@ import { RevenueAutopilotCard } from "@/components/glass/revenue-autopilot-card"
 import { NavDrawer, NavDrawerButton, useNavDrawer } from "@/components/responsive/nav-drawer";
 import { glassPalette, glassSurface } from "@/lib/design/future-glass";
 import { INFLUENCER_PERSONAS, type InfluencerPersonaId, type InfluencerPlatform } from "@/lib/influencer-persona-logic";
+import { cockpitValue } from "@/lib/revenue-cockpit-logic";
 import { trpc } from "@/lib/trpc";
 
 type Section = "influencer" | "hara" | "saas" | "loop";
@@ -22,7 +23,7 @@ const PERSONA_ACCENTS: Record<InfluencerPersonaId, Accent> = {
 };
 
 const SECTIONS = [
-  { key: "influencer", label: "6 KI-Creator", icon: "✦", accent: "cyan" },
+  { key: "influencer", label: `${INFLUENCER_PERSONAS.length} KI-Creator`, icon: "✦", accent: "cyan" },
   { key: "hara", label: "HARA", icon: "⚡", accent: "purple" },
   { key: "saas", label: "SaaS", icon: "▦", accent: "magenta" },
   { key: "loop", label: "Loop Engineering", icon: "↻", accent: "blue" },
@@ -43,12 +44,16 @@ function MissionControl() {
   const run = trpc.revenueOsV2.command.useMutation({ onSuccess: () => { setCommand(""); void q.refetch(); } });
   const business = trpc.revenueOsV2.oneClickBusiness.useMutation({ onSuccess: (result) => setCommand(`Business-Funnel als Entwurf #${result.draftId} erstellt.`) });
   const data = q.data;
-  const revenueCents = (data?.attribution.revenueCents ?? 0) + Math.round((data?.snapshot.mrrEur ?? 0) * 100);
+  const sales = trpc.serviceSales.cockpit.useQuery(undefined, { retry: false, refetchInterval: 60_000 });
+  const approvals = trpc.humanApproval.summary.useQuery(undefined, { retry: false, refetchInterval: 60_000 });
+  const routes = trpc.routerHealth.report.useQuery(undefined, { retry: false, refetchInterval: 60_000 });
   const commands = ["Finde Wachstumschancen", "Optimiere Umsatz", "Erzeuge profitable Content-Experimente"];
   return <GlassCard accent="cyan" glow={2} style={styles.missionCard}>
     <View style={styles.missionHeader}><View style={styles.headingCopy}><Text style={styles.heroKicker}>MISSION CONTROL · AUTOPILOT 2.0</Text><Text style={styles.missionTitle}>Was funktioniert, was verdient Geld, was kommt als Nächstes?</Text></View><StatusChip label={data?.system.state ?? (q.isLoading ? "PRÜFT" : "BLOCKED")} accent={data?.system.state === "GREEN" ? "green" : data?.system.state === "DEGRADED" ? "amber" : "red"} live={data?.system.state === "GREEN"} /></View>
     <View style={styles.kpiGrid}>
-      <View style={styles.kpiCard}><Text style={styles.kpiValue}>{formatEur(revenueCents / 100)}</Text><Text style={styles.kpiLabel}>Umsatz/MRR sichtbar</Text></View>
+      <View style={styles.kpiCard}><Text style={styles.kpiValue}>{cockpitValue(sales, ({ totals }) => totals ? formatEur(totals.afterRefundsCents / 100) : "Abgleich nötig")}</Text><Text style={styles.kpiLabel}>Belegte Zahlungen · 24 Std. · nach Erstattungen</Text></View>
+      <View style={styles.kpiCard}><Text style={styles.kpiValue}>{cockpitValue(approvals, ({ summary }) => String(summary.totalPending))}</Text><Text style={styles.kpiLabel}>Offene Freigaben · jüngste 1.000</Text></View>
+      <View style={styles.kpiCard}><Text style={styles.kpiValue}>{cockpitValue(routes, ({ providers }) => providers.length ? String(providers.filter(provider => provider.configured).length) : "Keine Daten")}</Text><Text style={styles.kpiLabel}>LLM-Routen konfiguriert · kein Live-Test</Text></View>
       <View style={styles.kpiCard}><Text style={styles.kpiValue}>{data?.attribution.impressions ?? "—"}</Text><Text style={styles.kpiLabel}>Reichweite · 30 T.</Text></View>
       <View style={styles.kpiCard}><Text style={styles.kpiValue}>{data?.attribution.leads ?? "—"}</Text><Text style={styles.kpiLabel}>Leads</Text></View>
       <View style={styles.kpiCard}><Text style={styles.kpiValue}>{data?.attribution.purchases ?? "—"}</Text><Text style={styles.kpiLabel}>Conversions</Text></View>

@@ -5,7 +5,7 @@ import Stripe from "stripe";
 import { growthPilots, revenueJobs, salesMailOutbox, serviceSalesReceipts, starterServiceCosts } from "../drizzle/schema";
 import { adminProcedure, router } from "./_core/trpc";
 import { assertLiveStripeConfiguration, getStripeMode } from "./billing";
-import { advanceGrowthPilot, growthSalesEconomics, invoiceGrowthPilot, salesDb, serviceReceiptsSince, starterMonthEconomics } from "./service-sales";
+import { advanceGrowthPilot, growthSalesEconomics, invoiceGrowthPilot, salesDb, serviceSalesCockpit, serviceReceiptsSince, starterMonthEconomics } from "./service-sales";
 
 const id = z.number().int().positive();
 const text = z.string().trim().min(1).max(200);
@@ -13,6 +13,7 @@ const month = z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/);
 const cost = z.number().int().min(0).max(100_000_000);
 
 export const serviceSalesRouter = router({
+  cockpit: adminProcedure.query(() => serviceSalesCockpit()),
   pilots: adminProcedure.query(async () => (await salesDb()).select().from(growthPilots)
     .orderBy(desc(growthPilots.updatedAt)).limit(100)),
   importInquiry: adminProcedure.input(z.object({

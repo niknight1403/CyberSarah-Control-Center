@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { INFLUENCER_PERSONAS, type InfluencerPersonaId } from "../lib/influencer-persona-logic";
 import {revenueThroughputOverview} from "./revenue-throughput-service";
 import { adminProcedure, router } from "./_core/trpc";
 import {
@@ -6,7 +7,7 @@ import {
   recordRevenueAttribution, recordRevenueCost, revenueOsV2Overview, runRevenueMission, upsertRevenueOffer,
 } from "./revenue-os-v2";
 
-const personaId=z.enum(["nova","mira","juno","lina","kaya","zara"]);
+const personaId=z.enum(INFLUENCER_PERSONAS.map(p => p.id) as [InfluencerPersonaId, ...InfluencerPersonaId[]]);
 const attributionPersonaId=z.union([personaId,z.literal("automationsklar-editorial")]);
 export const revenueOsV2Router=router({
   missionBuilder: adminProcedure.input(z.object({

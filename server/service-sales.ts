@@ -3,6 +3,7 @@ import type Stripe from "stripe";
 import { growthPilots, salesMailOutbox, serviceSalesReceipts, starterServiceCosts } from "../drizzle/schema";
 import { AI_INFLUENZA_GROWTH_PILOT } from "../lib/ai-influenza-team-logic";
 import { canAdvanceGrowthPilot, calculateServiceContribution, salesBasisPoints } from "../lib/service-sales-logic";
+import { verifiedSalesTotals } from "../lib/revenue-cockpit-logic";
 import { getDb } from "./db";
 
 export async function salesDb() {
@@ -228,4 +229,20 @@ export async function starterMonthEconomics(month: string) {
     .from(serviceSalesReceipts).where(and(eq(serviceSalesReceipts.isTest, false),
       gte(serviceSalesReceipts.canceledAt, start), lt(serviceSalesReceipts.canceledAt, end)));
   return { month, orders, cancellations: cancellations.length };
+}
+
+/** Narrow aggregate only: live EUR card receipts, no customer or payment IDs returned. */
+export async function serviceSalesCockpit(now = new Date()) {
+  const db = await salesDb();
+  const start = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const [row] = await db.select({
+    receipts: sql<string>`count(*)::text`,
+    charges: sql<string>`count(distinct ${serviceSalesReceipts.chargeId})::text`,
+    grossCents: sql<string>`coalesce(sum(${serviceSalesReceipts.grossCents}), 0)::text`,
+    refundedCents: sql<string>`coalesce(sum(${serviceSalesReceipts.refundedCents}), 0)::text`,
+  }).from(serviceSalesReceipts).where(and(
+    eq(serviceSalesReceipts.isTest, false), gte(serviceSalesReceipts.paidAt, start),
+    lt(serviceSalesReceipts.paidAt, now),
+  ));
+  return { totals: row ? verifiedSalesTotals(row) : null, asOf: now.toISOString() };
 }
