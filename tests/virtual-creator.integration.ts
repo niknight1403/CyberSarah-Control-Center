@@ -1,3 +1,5 @@
+import { verifyBinding, bind } from "../server/virtual/binding";
+import { createHmac } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
@@ -130,7 +132,8 @@ test(
       options: "-c search_path=pg_catalog,vc",
     });
     const root = await mkdtemp(join(tmpdir(), "vc-"));
-    process.env.VC_PRIVATE_ROOT = root;
+    for (const key of ["VC_MASTER_KEY", "VC_COPY_KEY", "VC_CHECKOUT_KEY"])
+      process.env[key] = randomBytes(32).toString("hex");
     process.env.VC_HMAC_KEY = randomBytes(32).toString("hex");
     const db = await pool.connect();
     let created = false;
@@ -143,7 +146,7 @@ test(
       );
       const t = await row(
         db,
-        "INSERT INTO conversation_threads(persona_id,external_channel,fan_handle_hash,buyer_hash,age_gate_status,risk_score,status) VALUES($1,'demo','hash',$2,'verified_18_plus',0,'open') RETURNING id",
+        "INSERT INTO conversation_threads(persona_id,external_channel,fan_handle_hash,buyer_hash,age_gate_status,risk_score,status) VALUES($1,'in_app','hash',$2,'verified_18_plus',0,'open') RETURNING id",
         [p.id, pseudonym("buyer", "1")],
       );
       const f = await row(
@@ -151,10 +154,89 @@ test(
         "INSERT INTO digital_offers(persona_id,code,title,offer_type,price_cents,is_active,compliance_approved) VALUES($1,'a','Pack','photo_pack',123,true,true) RETURNING id",
         [p.id],
       );
-      await db.query(
-        "INSERT INTO checkout_bindings VALUES('stripe','pi',$1,$2,'test')",
-        [t.id, f.id],
+      const sharp = createRequire(join(process.cwd(), "package.json"))("sharp");
+      const b = await sharp({
+        create: { width: 720, height: 540, channels: 3, background: "black" },
+      })
+        .withExif({ IFD0: { Artist: "SECRET" } })
+        .jpeg()
+        .toBuffer();
+      const a = await row(
+        db,
+        "INSERT INTO digital_assets(persona_id,offer_id,version,mime_type,sha256_hash,age_rating,approval_status,reviewed_by,reviewed_at) VALUES($1,$2,1,'image/jpeg',$3,'18_plus','approved','reviewer',now()) RETURNING *",
+        [p.id, f.id, digest(b)],
       );
+      await put(db, "masters", a.storage_key, b);
+
+      assert.notDeepEqual(
+        (await row(db, "SELECT ciphertext FROM private_objects")).ciphertext,
+        b,
+      );
+      const proof = digest("proof");
+      await db.query(
+        "INSERT INTO provider_products VALUES('stripe','test',$1,123,'EUR',now()+interval '1 hour',$2)",
+        [f.id, proof],
+      );
+      const rawBinding = Buffer.from(
+        JSON.stringify({
+          thread: t.id,
+          buyer: pseudonym("buyer", "1"),
+          provider: "stripe",
+          reference: "pi",
+          amount: 123,
+          currency: "EUR",
+          product: "test",
+          timestamp: Math.floor(Date.now() / 1000),
+        }),
+      );
+      assert.throws(() => verifyBinding(rawBinding, "0".repeat(64)));
+      const input = verifyBinding(
+        rawBinding,
+        createHmac("sha256", process.env.VC_CHECKOUT_KEY!)
+          .update(rawBinding)
+          .digest("hex"),
+      );
+      await assert.rejects(bind(db, input));
+      await db.query(
+        "INSERT INTO clearances SELECT id,persona_id,external_channel,buyer_hash,fan_handle_hash,age_gate_status,$1,$1,$1,now()+interval '1 hour',null FROM conversation_threads",
+        [proof],
+      );
+      await assert.rejects(bind(db, { ...input, amount: 124 }));
+      await bind(db, input);
+      await bind(db, input);
+      process.env.DATABASE_URL =
+        "postgres://postgres@127.0.0.1:" +
+        process.env.VC_TEST_PORT +
+        "/postgres?sslmode=disable";
+      process.env.VC_ENABLED = "true";
+      const { virtualRouter } = await import("../server/virtual/router");
+      const caller = (id: number, role: string) =>
+        virtualRouter.createCaller({
+          user: { id, role },
+          req: { headers: { cookie: "fixture" } },
+          res: { set() {} },
+        } as never);
+      const admin = caller(3, "admin");
+      await assert.rejects(caller(1, "user").generate({ threadId: t.id }));
+      const draft = await admin.generate({ threadId: t.id });
+      const msg = await row(db, "SELECT * FROM draft_messages WHERE id=$1", [
+        draft,
+      ]);
+      const request = {
+        id: draft,
+        revision: digest(msg.proposed_body),
+        channel: "in_app",
+        disclosure: "KI-Figur · redaktionell geprüft: ",
+      };
+      await assert.rejects(admin.approveAndDispatch(request));
+      assert.equal((await caller(1, "user").delivery.inbox()).length, 0);
+      await db.query("UPDATE creator_personas SET outbound_enabled=true");
+      assert.equal((await admin.approveAndDispatch(request)).sent, true);
+      await assert.rejects(admin.approveAndDispatch(request));
+      assert.equal((await caller(1, "user").delivery.inbox()).length, 1);
+      assert.equal((await caller(2, "user").delivery.inbox()).length, 0);
+      const orm = await (await import("../server/db")).getDb();
+      await (orm!.$client as Pool).end();
       const event = {
         provider: "stripe" as const,
         event: "evt",
@@ -171,19 +253,6 @@ test(
       const orders = await db.query("SELECT * FROM fulfillment_orders");
       assert.equal(orders.rowCount, 1);
       const id = orders.rows[0].id;
-      const sharp = createRequire(join(process.cwd(), "package.json"))("sharp");
-      const b = await sharp({
-        create: { width: 720, height: 540, channels: 3, background: "black" },
-      })
-        .withExif({ IFD0: { Artist: "SECRET" } })
-        .jpeg()
-        .toBuffer();
-      const a = await row(
-        db,
-        "INSERT INTO digital_assets(persona_id,offer_id,version,mime_type,sha256_hash,age_rating,approval_status,reviewed_by,reviewed_at) VALUES($1,$2,1,'image/jpeg',$3,'18_plus','approved','reviewer',now()) RETURNING *",
-        [p.id, f.id, digest(b)],
-      );
-      await put("masters", a.storage_key, b);
       await db.query("BEGIN");
       assert.equal(await generateForOrder(db, id), true);
       assert.equal(await generateForOrder(db, id), false);
@@ -191,6 +260,9 @@ test(
       await assert.rejects(claim(db, id, "2"));
       const raw = (await claim(db, id, "1")).split("/").pop()!;
       await assert.rejects(claim(db, id, "1"));
+      await db.query("UPDATE clearances SET revoked_at=now()");
+      assert.equal(await consume(db, raw, "hash"), null);
+      await db.query("UPDATE clearances SET revoked_at=null");
       const reads = await Promise.all(
         Array.from({ length: 8 }, async () => {
           const c = await pool.connect();
