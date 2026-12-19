@@ -259,6 +259,11 @@ export function VirtualQueue() {
 }
 export function BuyerCopies() {
   const [open, toggle] = useState(false);
+  const inbox = trpc.virtual.delivery.inbox.useQuery(undefined, {
+    enabled: open,
+    retry: false,
+    gcTime: 0,
+  });
   const mine = trpc.virtual.delivery.mine.useQuery(undefined, {
     enabled: open,
     retry: false,
@@ -269,9 +274,15 @@ export function BuyerCopies() {
   });
   return (
     <View>
-      <Button label="Meine digitalen Käufe" run={() => toggle(!open)} />
+      <Button label="Postfach und digitale Käufe" run={() => toggle(!open)} />
       {open && (
         <View style={s.card}>
+          {inbox.data?.map((m) => (
+            <Text key={m.draft_id} style={s.text}>
+              {m.body}
+            </Text>
+          ))}
+          {inbox.error && <Text style={s.text}>Postfach nicht verfügbar</Text>}
           <Text style={s.text}>
             Pro Kopie ein persönlicher Link. 24 Stunden gültig, maximal drei
             Abrufe. Link privat aufbewahren.
