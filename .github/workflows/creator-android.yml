@@ -57,7 +57,15 @@ jobs:
           sudo chown "$USER" /dev/kvm
           df -h /tmp
           sdkmanager "platform-tools" "emulator" "system-images;android-30;default;x86_64"
-          avdmanager create avd -n vc -k "system-images;android-30;default;x86_64" <<< no
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --force --device pixel -p "$ANDROID_AVD_HOME/vc.avd" -n vc -k "system-images;android-30;default;x86_64" <<< no
+          test -f "$ANDROID_AVD_HOME/vc.avd/config.ini"
+          if ! test -f "$ANDROID_AVD_HOME/vc.ini"; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-30\n' "$ANDROID_AVD_HOME/vc.avd" > "$ANDROID_AVD_HOME/vc.ini"
+          fi
+          emulator -list-avds | grep -Fx vc
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd vc -partition-size 1024 -memory 2048 -cores 2 -no-metrics -camera-back none -no-window -no-snapshot -no-audio -gpu swiftshader_indirect -no-boot-anim > "$RUNNER_TEMP/emulator.log" 2>&1 &
           pid=$!
