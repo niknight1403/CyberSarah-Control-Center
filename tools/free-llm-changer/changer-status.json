@@ -1,5 +1,5 @@
 {
-  "stand": "2026-12-19T11:28:07",
+  "stand": "2026-12-19T16:00:17",
   "aktiv": "groq",
   "aktiv_name": "Groq Free Tier",
   "endpunkt": "https://api.groq.com/openai/v1",
@@ -8,9 +8,9 @@
     {
       "id": "gemini",
       "status": "NICHT KONFIGURIERT/ERREICHBAR",
-      "http_status": null,
+      "http_status": 503,
       "modell": "gemma-4-31b-it",
-      "detail": "000 gemma-4-31b-it",
+      "detail": "503 gemma-4-31b-it",
       "hinweis": null
     },
     {
