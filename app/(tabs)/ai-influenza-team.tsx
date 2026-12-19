@@ -1,3 +1,4 @@
+import { VirtualQueue, BuyerCopies } from "@/components/VirtualQueue";
 import {useMemo,useState} from "react";
 import {Linking,Pressable,ScrollView,StyleSheet,Text,View} from "react-native";
 import {ScreenContainer} from "@/components/screen-container";
@@ -81,6 +82,10 @@ export default function AiInfluenzaTeamScreen(){
         <StatusChip label="Assisted" accent="magenta" live/>
       </View>
       <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
+        {process.env.EXPO_PUBLIC_VC_ENABLED==="true" && me.data && <>
+          {isAdmin && <VirtualQueue/>}
+          <BuyerCopies/>
+        </>}
         <GlassCard accent="magenta" glow={2} style={s.card}>
           <Text style={s.kicker}>AUTONOME AI AGENCY & REVENUE ENGINE</Text>
           <Text style={s.hero}>Ein buchbares KI-Marketing-Team mit nachvollziehbarer Delivery.</Text>

@@ -1,0 +1,98 @@
+name: Creator Android gate
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/creator-android.yml'
+      - 'server/virtual/**'
+      - 'components/VirtualQueue.tsx'
+      - 'tests/virtual-creator.integration.ts'
+permissions:
+  contents: read
+concurrency:
+  group: creator-android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:54837:5432
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci --no-audit --no-fund
+      - name: Local PostgreSQL and creator approvals
+        run: |
+          npm install --prefix "$RUNNER_TEMP/creator" --no-audit --no-fund sharp@0.35.6
+          NODE_PATH="$RUNNER_TEMP/creator/node_modules" VC_TEST_PORT=54837 node --import tsx --test tests/virtual-creator.integration.ts
+      - name: Debug APK without release or publication
+        env:
+          EXPO_PUBLIC_VC_ENABLED: 'true'
+          EXPO_PUBLIC_API_BASE_URL: https://cybersarah-control-center-hmlc.onrender.com
+        run: |
+          mkdir -p node_modules/react-native-css-interop/.cache
+          touch node_modules/react-native-css-interop/.cache/web.css
+          npx expo export -p web --output-dir web-dist
+          node scripts/inject-startup-shell.mjs web-dist
+          npx cap sync android
+          cd android
+          bash gradlew assembleDebug --no-daemon
+      - name: Boot Android and check app offline
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          sudo chown "$USER" /dev/kvm
+          df -h /tmp
+          sdkmanager "platform-tools" "emulator" "system-images;android-30;default;x86_64"
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --force --device pixel -p "$ANDROID_AVD_HOME/vc.avd" -n vc -k "system-images;android-30;default;x86_64" <<< no
+          test -f "$ANDROID_AVD_HOME/vc.avd/config.ini"
+          if ! test -f "$ANDROID_AVD_HOME/vc.ini"; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-30\n' "$ANDROID_AVD_HOME/vc.avd" > "$ANDROID_AVD_HOME/vc.ini"
+          fi
+          emulator -list-avds | grep -Fx vc
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd vc -partition-size 1024 -memory 2048 -cores 2 -no-metrics -camera-back none -no-window -no-snapshot -no-audio -gpu swiftshader_indirect -no-boot-anim > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'tail -45 "$RUNNER_TEMP/emulator.log"; adb emu kill || true' EXIT
+          for i in {1..100}; do
+            kill -0 "$pid"
+            if adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 3
+          done
+          adb shell getprop sys.boot_completed | grep 1
+          adb shell input keyevent 82
+          adb shell svc wifi disable
+          adb shell svc data disable
+          apk=$(find android/app/build/outputs/apk/debug -name '*.apk' -print -quit)
+          adb install "$apk"
+          pkg=com.cybersarah.controlcenter
+          adb shell pm path "$pkg"
+          adb shell am start -W -n "$pkg/.MainActivity" | tee "$RUNNER_TEMP/launch.txt"
+          grep 'Status: ok' "$RUNNER_TEMP/launch.txt"
+          sleep 12
+          adb shell pidof "$pkg"
+          adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$pkg"
+          for i in {1..5}; do
+            adb shell uiautomator dump /sdcard/vc.xml || true
+            if adb shell cat /sdcard/vc.xml | grep -q 'android.webkit.WebView'; then break; fi
+            sleep 3
+          done
+          adb shell cat /sdcard/vc.xml > "$RUNNER_TEMP/ui.xml"
+          grep -o 'class="[^"]*"' "$RUNNER_TEMP/ui.xml" | sort -u
+          grep -q 'android.webkit.WebView' "$RUNNER_TEMP/ui.xml" || adb shell dumpsys activity top | grep -E 'BridgeWebView|android.webkit.WebView'
