@@ -55,7 +55,7 @@ import { checkDatabaseHealth } from "../db";
 import { assertCoreSchemaOnStartup, checkCoreTables } from "../schema-health";
 import { runOutreachCycle } from "../outreach-worker-service";
 import { optOutEmail, optOutLeadNode } from "../outreach-optout-service";
-import { readinessSchemaBlock } from "../../lib/schema-health-logic";
+import { readinessSchemaBlock, schemaReadinessStatus } from "../../lib/schema-health-logic";
 import { checkEmailDomain } from "../email-domain-health";
 import { readinessEmailBlock } from "../../lib/email-domain-logic";
 import { restoreRouterState } from "../model-router";
@@ -465,9 +465,9 @@ async function startServer() {
     // Mailversand blockiert den Start nicht, muss aber sichtbar sein: eine
     // unverifizierte Absenderdomain heisst, dass Interessenten nichts bekommen.
     const emailCheck = await checkEmailDomain();
-    const ready = database && (schema?.ok ?? true);
-    res.status(ready ? 200 : 503).json({
-      ok: ready,
+    const status = schemaReadinessStatus(database, schema);
+    res.status(status).json({
+      ok: status === 200,
       checks: {
         database,
         schema: schemaBlock,
