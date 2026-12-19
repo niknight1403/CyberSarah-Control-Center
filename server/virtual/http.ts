@@ -1,3 +1,4 @@
+import { verifyBinding, bind } from "./binding";
 import express from "express";
 import Stripe from "stripe";
 import { verifyIpn } from "./digistore";
@@ -47,6 +48,19 @@ export function verifyPayment(
 }
 export function registerVirtual(app: express.Express) {
   if (process.env.VC_ENABLED !== "true") return;
+  app.post(
+    "/api/virtual/bind",
+    express.raw({ type: "application/json", limit: "4kb" }),
+    async (req, res) => {
+      try {
+        const i = verifyBinding(req.body, req.get("X-VC-Signature") ?? "");
+        await tx((db) => bind(db, i));
+        res.sendStatus(204);
+      } catch {
+        res.sendStatus(403);
+      }
+    },
+  );
   app.post(
     "/api/virtual/payment/:provider",
     express.raw({
