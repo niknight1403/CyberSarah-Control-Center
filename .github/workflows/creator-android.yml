@@ -1,0 +1,74 @@
+name: Creator Android gate
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/creator-android.yml'
+      - 'server/virtual/**'
+      - 'components/VirtualQueue.tsx'
+      - 'tests/virtual-creator.integration.ts'
+permissions:
+  contents: read
+concurrency:
+  group: creator-android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:54837:5432
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci --no-audit --no-fund
+      - name: Local PostgreSQL and creator approvals
+        run: |
+          npm install --prefix "$RUNNER_TEMP/creator" --no-audit --no-fund sharp@0.35.6
+          NODE_PATH="$RUNNER_TEMP/creator/node_modules" VC_TEST_PORT=54837 node --import tsx --test tests/virtual-creator.integration.ts
+      - name: Debug APK without release or publication
+        env:
+          EXPO_PUBLIC_VC_ENABLED: 'true'
+          EXPO_PUBLIC_API_BASE_URL: https://cybersarah-control-center-hmlc.onrender.com
+        run: |
+          mkdir -p node_modules/react-native-css-interop/.cache
+          touch node_modules/react-native-css-interop/.cache/web.css
+          npx expo export -p web --output-dir web-dist
+          node scripts/inject-startup-shell.mjs web-dist
+          npx cap sync android
+          cd android
+          bash gradlew assembleDebug --no-daemon
+      - name: Boot Android and check app offline
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sdkmanager "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          echo no | avdmanager create avd -n vc -k "system-images;android-35;google_apis;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -avd vc -no-window -no-snapshot -no-audio -gpu swiftshader_indirect -no-boot-anim > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done'
+          adb shell svc wifi disable
+          adb shell svc data disable
+          apk=$(find android/app/build/outputs/apk/debug -name '*.apk' -print -quit)
+          adb install "$apk"
+          pkg=$(apkanalyzer manifest application-id "$apk")
+          adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg" | grep 'Status: ok'
+          sleep 12
+          adb shell pidof "$pkg"
+          adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$pkg"
+          adb shell uiautomator dump /sdcard/vc.xml
+          adb shell cat /sdcard/vc.xml | grep -F 'android.webkit.WebView'
