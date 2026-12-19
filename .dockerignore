@@ -15,3 +15,13 @@ logs
 .env.*
 secrets-backup.tar.gz.gpg
 workspace-service
+
+# Backup dumps and signing material are never needed by the web/runtime image.
+**/*.keystore
+**/*.jks
+**/*.p12
+**/*.pfx
+**/*DB-Backup*.sql
+**/*db-backup*.sql
+**/*DB-Backup*.tar.gz
+**/*db-backup*.tar.gz

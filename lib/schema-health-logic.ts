@@ -99,3 +99,8 @@ export function readinessSchemaBlock(health: SchemaHealth): Record<string, unkno
     hint: health.ok ? null : "npm run db:audit -- --apply (Migrationen nachziehen)",
   };
 }
+
+/** A successful database ping alone does not establish schema readiness. */
+export function schemaReadinessStatus(database: boolean, schema: SchemaHealth | null): 200 | 503 {
+  return database === true && schema?.ok === true ? 200 : 503;
+}
