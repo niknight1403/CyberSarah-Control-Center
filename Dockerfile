@@ -44,7 +44,7 @@ FROM node:22-bookworm-slim AS runtime
 
 RUN apt-get update \
 
- && apt-get install -y --no-install-recommends ffmpeg \
+ && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core \
  
  && apt-get clean \
  
@@ -52,6 +52,8 @@ RUN apt-get update \
  
 WORKDIR /app
 
+RUN npm install --prefix /opt/creator --no-audit --no-fund --omit=dev sharp@0.35.6
+ENV NODE_PATH=/opt/creator/node_modules
 ENV NODE_ENV=production
 
 ENV PORT=8000
