@@ -35,6 +35,33 @@ CREATE TABLE fulfillment_orders(
  asset_ref uuid,metadata_json jsonb NOT NULL DEFAULT '{}',reviewed_by text,reviewed_at timestamptz,
  UNIQUE(provider,reference),FOREIGN KEY(provider,reference) REFERENCES checkout_bindings);
 CREATE TABLE payment_events(event_key text PRIMARY KEY,created_at timestamptz DEFAULT now());
+-- Proof references are opaque hashes supplied only by the trusted verifier.
+CREATE TABLE clearances(
+ thread_id uuid PRIMARY KEY REFERENCES conversation_threads,
+ persona_id uuid NOT NULL REFERENCES creator_personas,
+ channel text NOT NULL,buyer_hash text NOT NULL,handle_hash text NOT NULL,
+ rating text NOT NULL CHECK(rating IN ('verified_18_plus','verified_21_plus')),
+ identity_proof char(64) NOT NULL,age_proof char(64) NOT NULL,channel_proof char(64) NOT NULL,
+ valid_until timestamptz NOT NULL, revoked_at timestamptz,
+ CHECK (identity_proof ~ '^[0-9a-f]{64}$' AND age_proof ~ '^[0-9a-f]{64}$' AND channel_proof ~ '^[0-9a-f]{64}$'));
+CREATE VIEW cleared_threads AS SELECT t.* FROM conversation_threads t JOIN clearances c
+ ON c.thread_id=t.id AND c.persona_id=t.persona_id AND c.channel=t.external_channel
+ AND c.buyer_hash=t.buyer_hash AND c.handle_hash=t.fan_handle_hash AND c.rating=t.age_gate_status
+ WHERE c.valid_until>clock_timestamp() AND c.revoked_at IS NULL;
+CREATE TABLE provider_products(
+ provider text NOT NULL CHECK(provider IN ('stripe','digistore24')),
+ product_code text NOT NULL,offer_id uuid NOT NULL REFERENCES digital_offers,
+ price_cents int NOT NULL,currency text NOT NULL,valid_until timestamptz NOT NULL,
+ approval_hash text NOT NULL CHECK(approval_hash ~ '^[0-9a-f]{64}$'),
+ PRIMARY KEY(provider,product_code), UNIQUE(provider,product_code,offer_id));
+ALTER TABLE checkout_bindings ADD FOREIGN KEY(provider,product_code,offer_id)
+ REFERENCES provider_products(provider,product_code,offer_id);
+CREATE TABLE private_objects(
+ kind text NOT NULL CHECK(kind IN ('masters','copies')), id uuid NOT NULL,
+ ciphertext bytea NOT NULL, nonce bytea NOT NULL, tag bytea NOT NULL,PRIMARY KEY(kind,id));
+CREATE TABLE inbox(
+ draft_id uuid PRIMARY KEY REFERENCES draft_messages,thread_id uuid NOT NULL REFERENCES conversation_threads,
+ buyer_hash text NOT NULL,body text NOT NULL,created_at timestamptz DEFAULT now());
 CREATE TABLE digital_assets(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),persona_id uuid NOT NULL REFERENCES creator_personas,offer_id uuid NOT NULL,
  FOREIGN KEY(offer_id,persona_id) REFERENCES digital_offers(id,persona_id),custom_order uuid REFERENCES fulfillment_orders,
