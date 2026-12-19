@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   FREE_REVENUE_SOURCES,
   FREE_REVENUE_SOURCE_IDS,
@@ -9,6 +9,7 @@ import {
   validateFreeRevenueRun,
 } from "../lib/free-revenue-discovery-logic";
 import {
+  planFreeCatalogue,
   runFreeRevenueDiscovery,
   listFreeRevenueDrafts,
   getFreeRevenueStatus,
@@ -137,5 +138,47 @@ describe("rankFreeRevenue", () => {
     const ranked = rankFreeRevenue(input);
     expect(ranked.map((c) => c.score)).toEqual([9, 5, 1]);
     expect(input.map((c) => c.score)).toEqual([1, 9, 5]);
+  });
+});
+
+import * as dbModule from "../server/db";
+
+describe("Free catalogue runtime regression", () => {
+  const product = { slug: "real-catalogue-item", title: "Catalogue item", score: 100, commissionPercent: 80, platform: "digistore24" };
+  it("uses a canonical source, a stable subject and a computed verdict", () => {
+    const plan = planFreeCatalogue([product, { ...product, slug: "missing", commissionPercent: null }, { ...product, slug: "", score: 100 }]);
+    expect(plan.count).toBe(1);
+    expect(plan.candidates[0]).toMatchObject({ source: "affiliate-catalog", subject: product.slug, verdict: "integrate", evidenceComplete: true });
+    expect(planFreeCatalogue([{ ...product, score: 0, commissionPercent: 1 }]).count).toBe(0);
+  });
+  it("blocks discovery when the risk agent is blocked", async () => {
+    const transaction = vi.fn();
+    const where = vi.fn().mockReturnValue({ limit: async () => [{ key: "risk", status: "blocked" }] });
+    const select = vi.fn().mockReturnValue({ from: () => ({ where }) });
+    const spy = vi.spyOn(dbModule, "getDb").mockResolvedValue({ select, transaction } as never);
+    try {
+      await expect(runFreeRevenueDiscovery({ force: true })).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(select).toHaveBeenCalledTimes(1);
+      expect(transaction).not.toHaveBeenCalled();
+      const condition = where.mock.calls[0][0];
+      const { PgDialect } = await import("drizzle-orm/pg-core");
+      const compiled = new PgDialect().sqlToQuery(condition);
+      expect(compiled.params).toContain("risk");
+      expect(compiled.params).not.toContain("Risk");
+    } finally { spy.mockRestore(); }
+  });
+  it("never opens a transaction or inserts during dry run, even with force", async () => {
+    const transaction = vi.fn();
+    const insert = vi.fn();
+    const select = vi.fn().mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [] }) }) }).mockReturnValueOnce({ from: () => ({ orderBy: () => ({ limit: async () => [product] }) }) });
+    const spy = vi.spyOn(dbModule, "getDb").mockResolvedValue({ select, transaction, insert } as never);
+    try {
+      const result = await runFreeRevenueDiscovery({ dryRun: true, force: true });
+      expect(result.dryRun).toBe(true);
+      expect(result.created).toEqual({ drafts: 0, offers: 0, events: 0, job: 0 });
+      expect(result.candidates).toHaveLength(1);
+      expect(insert).not.toHaveBeenCalled();
+      expect(transaction).not.toHaveBeenCalled();
+    } finally { spy.mockRestore(); }
   });
 });
