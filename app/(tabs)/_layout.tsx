@@ -84,9 +84,8 @@ export default function TabLayout() {
         <Tabs.Screen
           name="business"
           options={{
-            title: "Revenue",
-            // OS v5 Etappe 3 (Design C): Revenue-Tab sichtbar, kein toter Platzhalter.
-            href: "/(tabs)/business",
+            title: "Geschäftsübersicht",
+            href: null,
             tabBarIcon: ({ color, focused }) => (
               <GlassTabIcon focused={focused} accent="blue"><IconSymbol size={22} name="chart.bar.fill" color={color} /></GlassTabIcon>
             ),
@@ -95,8 +94,8 @@ export default function TabLayout() {
         <Tabs.Screen
           name="ai-influenza-team"
           options={{
-            title: "AI Influenza Team",
-            href: null,
+            title: "KI-Team",
+            href: "/(tabs)/ai-influenza-team",
             tabBarIcon: ({ color, focused }) => (
               <GlassTabIcon focused={focused} accent="magenta"><IconSymbol size={22} name="person.crop.circle" color={color} /></GlassTabIcon>
             ),
@@ -105,7 +104,7 @@ export default function TabLayout() {
         <Tabs.Screen
           name="revenue-os"
           options={{
-            title: CYBERSARAH_ASSET_PACK.navigation[1].label,
+            title: "Umsatz",
             tabBarAccessibilityLabel: "Umsatz und Systeme",
             tabBarIcon: ({ color, focused }) => (
               <GlassTabIcon focused={focused} accent="green"><IconSymbol size={22} name="chart.bar.fill" color={color} /></GlassTabIcon>

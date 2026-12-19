@@ -1,3 +1,4 @@
+import { assignWork, partnerFor } from "./creator-specialists";
 /**
  * Sprint 346 — Autonome Draft-Engine (Server-Seite).
  *
@@ -250,15 +251,21 @@ async function contentCatalogBrief(injected?: DraftEngineDb | null): Promise<str
   return items.length ? `Aktueller Produktkatalog (nur passend und wahrheitsgemäß verwenden): ${items.join("; ")}` : "";
 }
 
-async function generateContentDraft(llm: (messages: Message[]) => Promise<string>, nowMs: number, slotOffset: number, db?: DraftEngineDb | null): Promise<{ ok: true } | { ok: false; reason: string }> {
-  const persona = INFLUENCER_PERSONAS[slotOffset % INFLUENCER_PERSONAS.length];
+async function generateContentDraft(llm: (messages: Message[]) => Promise<string>, nowMs: number, slotOffset: number, channels: Parameters<typeof assignWork>[3], db?: DraftEngineDb | null): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const day = Math.floor(nowMs / 86400000);
+  const persona = INFLUENCER_PERSONAS[(day + slotOffset) % INFLUENCER_PERSONAS.length];
   const platformRound = Math.floor(slotOffset / INFLUENCER_PERSONAS.length);
-  const platform = CONTENT_PLATFORMS[(slotOffset + platformRound) % CONTENT_PLATFORMS.length];
+  const platform = CONTENT_PLATFORMS[(slotOffset + platformRound + Math.floor(day / INFLUENCER_PERSONAS.length)) % CONTENT_PLATFORMS.length];
   const topic = CONTENT_TOPIC_SEEDS[seedIndexForDay(nowMs, slotOffset)];
   const b2bBrief=selectB2BAffinityBrief(persona.id,slotOffset);
-  const catalogBrief=await contentCatalogBrief(db);
+  const pillar = persona.contentPillars[(day + platformRound) % persona.contentPillars.length];
+  const partner = partnerFor(process.env.CREATOR_PARTNERS_JSON ?? "", persona.id, platform, pillar);
+  const work = assignWork(persona.id, platform, pillar, channels, day);
+  const catalogBrief = partner ? "" : await contentCatalogBrief(db);
   const prompt = [
-    buildInfluencerPrompt(persona, topic, platform),
+    buildInfluencerPrompt(persona, partner ? pillar : topic, platform),
+    work.prompt,
+    "Keine URLs oder internen Messwerte ausgeben. Nur den Beitrag schreiben.",
     ...(b2bBrief?[formatB2BAffinityPrompt(b2bBrief)]:[]),
     ...(catalogBrief?[catalogBrief]:[]),
     "Der Content muss den KI-Charakter transparent halten und darf keine erfundenen persoenlichen Erlebnisse enthalten.",
@@ -274,10 +281,16 @@ async function generateContentDraft(llm: (messages: Message[]) => Promise<string
     parsed = parseLlmJson(text);
   }
   if (!parsed) return { ok: false, reason: "Content-LLM lieferte nach Reparaturversuch kein auswertbares JSON." };
-  const validated = validateDraftPayload("content", parsed);
+  if (typeof parsed !== "object" || !("content" in parsed) || typeof parsed.content !== "string"
+    || /https?:|www\./i.test(parsed.content)) return { ok:false, reason:"Text fehlt oder enthält ungeprüfte Links." };
+  const validated = validateDraftPayload("content", {
+    ...parsed, personaId: persona.id, platform,
+    content: partner ? "Werbung · Partnerlink\n" + parsed.content + "\n" + partner : parsed.content,
+  });
   if (!validated.valid) return { ok: false, reason: validated.reason };
   if (await contentWasAlreadySuggested(validated.payload, db)) return { ok: false, reason: "Content-Duplikat aus der Vorschlagshistorie verworfen." };
-  await insertPendingDraft("content", validated.title, validated.payload, "draft-engine", db);
+  const reviewed = { ...validated.payload, reviewFlags: [work.focus + " · " + work.agents.map(a => a.role).join(" / "), ...(partner ? ["Partnerziel und Themenbezug prüfen"] : []), ...(("reviewFlags" in validated.payload && validated.payload.reviewFlags) || [])] };
+  await insertPendingDraft("content", validated.title, reviewed, "draft-engine", db);
   return { ok: true };
 }
 
@@ -374,6 +387,9 @@ export async function runDraftEngine(deps: DraftEngineDeps = {}): Promise<DraftE
     const slots = entry.kind === "revenue-loop"
       ? Math.min(entry.slots, missingRevenueHubs.length)
       : Math.min(entry.slots, perRunLimit);
+    const channels = entry.kind === "content" && !deps.db && !deps.llm
+      ? await import("./growth-network-service").then(m => m.creatorGrowthFeedbackOverview()).then(f => f.live.channels).catch(() => [])
+      : [];
     for (let slot = 0; slot < slots; slot++) {
       if (clock() >= deadlineMs - (deps.llm ? 0 : DRAFT_DB_RESERVE_MS)) {
         result.truncated = true;
@@ -386,7 +402,7 @@ export async function runDraftEngine(deps: DraftEngineDeps = {}): Promise<DraftE
       try {
         const outcome =
           entry.kind === "content"
-            ? await generateContentDraft(llm, nowMs, slot, db)
+            ? await generateContentDraft(llm, nowMs, slot + coverage!.counts.content, channels, db)
             : entry.kind === "revenue-loop"
               ? await generateRevenueLoopDraft(llm, nowMs, slot, missingRevenueHubs[slot], db)
               : await generateIdeaDraft(llm, nowMs, slot, db);

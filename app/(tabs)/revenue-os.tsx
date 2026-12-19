@@ -195,6 +195,7 @@ export default function RevenueOsScreen() {
           </View>
         </View>
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          <GlowButton label="Geschäftsübersicht öffnen" accent="cyan" variant="secondary" onPress={() => router.push("/(tabs)/business")} />
           <RevenueSystemTabs items={SECTIONS} selected={section} onSelect={key => key === "trading" ? router.push("/micro-trading") : setSection(key)} />
           <GlassCard accent={active.accent} glow={1} style={styles.heroCard}>
             <Text style={[styles.heroKicker, { color: glassPalette[active.accent] }]}>REVENUE OS · AKTIVES SYSTEM</Text>
