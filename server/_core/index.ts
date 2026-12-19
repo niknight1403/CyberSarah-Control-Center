@@ -1,3 +1,4 @@
+import { registerVirtual } from "../virtual/http";
 import { dispatchSalesMail, recordSalesMailEvent, verifySalesMailSignature } from "../sales-mail";
 import { buildDbDebugHealthResponse } from "../../lib/db-debug-logic";
 import { resolveDeploymentInfo } from "../../lib/deployment-info";
@@ -106,6 +107,7 @@ async function startServer() {
   // Die Startup-Shell bleibt inline und erscheint bereits vor diesem Download.
   app.use(compression({ threshold: 1024 }));
   app.use(createSecurityMiddleware());
+  registerVirtual(app);
   app.use(requestMetricsMiddleware);
 
   app.post(
