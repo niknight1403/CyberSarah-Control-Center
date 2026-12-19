@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
-import { resolve, join } from "node:path";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import type { DB } from "./service";
 import { digest } from "./policy";
 
 const local = createRequire(resolve("package.json"));
@@ -8,26 +9,47 @@ function image(bytes: Buffer) {
   const sharp = local("sharp");
   return sharp(bytes, { limitInputPixels: 16000000, failOn: "warning" });
 }
-function bucket(kind: "masters" | "copies") {
-  const root = process.env.VC_PRIVATE_ROOT;
-  if (!root || !root.startsWith("/") || resolve(root).startsWith(process.cwd()))
-    throw Error("Private volume required");
-  return join(root, kind);
+type Kind = "masters" | "copies";
+function secret(kind: Kind) {
+  const key = process.env[kind === "masters" ? "VC_MASTER_KEY" : "VC_COPY_KEY"];
+  if (
+    !key ||
+    !/^[a-f0-9]{64}$/.test(key) ||
+    process.env.VC_MASTER_KEY === process.env.VC_COPY_KEY
+  )
+    throw Error("Storage configuration");
+  return Buffer.from(key, "hex");
 }
-export async function put(
-  kind: "masters" | "copies",
-  key: string,
-  bytes: Buffer,
-) {
-  const dir = bucket(kind);
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  await writeFile(join(dir, key), bytes, { flag: "wx", mode: 0o600 });
+export async function put(db: DB, kind: Kind, id: string, bytes: Buffer) {
+  const nonce = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", secret(kind), nonce);
+  c.setAAD(Buffer.from(kind + ":" + id));
+  const data = Buffer.concat([c.update(bytes), c.final()]);
+  await db.query("INSERT INTO private_objects VALUES($1,$2,$3,$4,$5)", [
+    kind,
+    id,
+    data,
+    nonce,
+    c.getAuthTag(),
+  ]);
 }
-export function copy(key: string) {
-  return readFile(join(bucket("copies"), key));
+async function read(db: DB, kind: Kind, id: string) {
+  const obj = (
+    await db.query("SELECT * FROM private_objects WHERE kind=$1 AND id=$2", [
+      kind,
+      id,
+    ])
+  ).rows[0];
+  const c = createDecipheriv("aes-256-gcm", secret(kind), obj.nonce);
+  c.setAAD(Buffer.from(kind + ":" + id));
+  c.setAuthTag(obj.tag);
+  return Buffer.concat([c.update(obj.ciphertext), c.final()]);
 }
-export async function master(key: string, hash: string) {
-  const b = await readFile(join(bucket("masters"), key));
+export function copy(db: DB, key: string) {
+  return read(db, "copies", key);
+}
+export async function master(db: DB, key: string, hash: string) {
+  const b = await read(db, "masters", key);
   if (digest(b) !== hash) throw Error("Integrity");
   return b;
 }
