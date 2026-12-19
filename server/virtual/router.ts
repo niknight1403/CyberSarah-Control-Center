@@ -43,7 +43,7 @@ const admin = enabled.use(({ ctx, next }) => {
   return next({ ctx });
 });
 const thread = `SELECT t.*,p.display_name,p.is_active,p.outbound_enabled,p.disclosure_mode,p.custom_requests_enabled,
- f.offer_type,f.is_active AS offer_active,f.compliance_approved FROM conversation_threads t
+ f.offer_type,f.is_active AS offer_active,f.compliance_approved FROM cleared_threads t
  JOIN creator_personas p ON p.id=t.persona_id LEFT JOIN digital_offers f ON f.persona_id=p.id AND f.code=$2
  WHERE t.id=$1 FOR UPDATE OF p,t`;
 const prefix = (mode: string) =>
@@ -89,7 +89,7 @@ export const virtualRouter = router({
     tx(async (db) => ({
       threads: (
         await db.query(
-          "SELECT t.id,p.display_name,t.external_channel,t.age_gate_status FROM conversation_threads t JOIN creator_personas p ON p.id=t.persona_id WHERE t.status='open' AND p.is_active AND t.risk_score<50 AND t.age_gate_status!='unverified' ORDER BY p.display_name",
+          "SELECT t.id,p.display_name,t.external_channel,t.age_gate_status FROM cleared_threads t JOIN creator_personas p ON p.id=t.persona_id WHERE t.status='open' AND p.is_active AND t.risk_score<50 AND t.age_gate_status!='unverified' ORDER BY p.display_name",
         )
       ).rows,
       personas: (
@@ -99,7 +99,7 @@ export const virtualRouter = router({
       ).rows,
       drafts: (
         await db.query(`SELECT d.id,d.thread_id,d.proposed_body,d.approval_status,d.suggested_offer_code,p.display_name,p.disclosure_mode,t.external_channel,t.age_gate_status
-    FROM draft_messages d JOIN conversation_threads t ON t.id=d.thread_id JOIN creator_personas p ON p.id=t.persona_id
+    FROM draft_messages d JOIN cleared_threads t ON t.id=d.thread_id JOIN creator_personas p ON p.id=t.persona_id
     WHERE d.approval_status IN ('pending_review','approved') ORDER BY d.created_at`)
       ).rows.map((d) => ({
         ...d,
@@ -216,12 +216,6 @@ export const virtualRouter = router({
   approveAndDispatch: admin
     .input(review.extend({ disclosure: z.string(), channel: z.string() }))
     .mutation(async ({ ctx, input: i }) => {
-      const endpoint = z
-        .string()
-        .url()
-        .startsWith("https://")
-        .parse(process.env.VC_DM_BRIDGE);
-      const key = z.string().min(32).parse(process.env.VC_DM_KEY);
       const actor = "admin:" + ctx.user.id;
       const result = await tx(async (db) => {
         const d = await row(
@@ -256,28 +250,46 @@ export const virtualRouter = router({
         );
         await audit(db, actor, "approved", i.id);
         try {
-          const response = await fetch(endpoint, {
-            method: "POST",
-            redirect: "error",
-            signal: AbortSignal.timeout(5000),
-            headers: {
-              "Content-Type": "application/json",
-              "Idempotency-Key": i.id,
-              Authorization: "Bearer " + key,
-            },
-            body: JSON.stringify({
-              thread: g.id,
-              channel: g.external_channel,
-              body: i.disclosure + body.parse(d.proposed_body),
-            }),
-          });
-          if (
-            !response.ok ||
-            !z
-              .object({ sent: z.literal(true) })
-              .safeParse(await response.json()).success
-          )
-            throw Error();
+          if (g.external_channel === "in_app") {
+            await db.query(
+              "INSERT INTO inbox(draft_id,thread_id,buyer_hash,body) VALUES($1,$2,$3,$4)",
+              [
+                i.id,
+                g.id,
+                g.buyer_hash,
+                i.disclosure + body.parse(d.proposed_body),
+              ],
+            );
+          } else {
+            const endpoint = z
+              .string()
+              .url()
+              .startsWith("https://")
+              .parse(process.env.VC_DM_BRIDGE);
+            const key = z.string().min(32).parse(process.env.VC_DM_KEY);
+            const response = await fetch(endpoint, {
+              method: "POST",
+              redirect: "error",
+              signal: AbortSignal.timeout(5000),
+              headers: {
+                "Content-Type": "application/json",
+                "Idempotency-Key": i.id,
+                Authorization: "Bearer " + key,
+              },
+              body: JSON.stringify({
+                thread: g.id,
+                channel: g.external_channel,
+                body: i.disclosure + body.parse(d.proposed_body),
+              }),
+            });
+            if (
+              !response.ok ||
+              !z
+                .object({ sent: z.literal(true) })
+                .safeParse(await response.json()).success
+            )
+              throw Error();
+          }
         } catch {
           await audit(db, actor, "delivery_uncertain", i.id);
           return false;
@@ -338,7 +350,7 @@ export const virtualRouter = router({
               i.rating,
             ],
           );
-          await put("masters", a.storage_key, b);
+          await put(db, "masters", a.storage_key, b);
           await audit(db, "admin:" + ctx.user.id, "upload", a.id);
           return a.id as string;
         }),
@@ -353,7 +365,7 @@ export const virtualRouter = router({
         await audit(db, "admin:" + ctx.user.id, "preview", a.id);
         return (
           await watermark(
-            await master(a.storage_key, a.sha256_hash),
+            await master(db, a.storage_key, a.sha256_hash),
             "CyberSarah",
             "REVIEW",
             true,
@@ -389,6 +401,17 @@ export const virtualRouter = router({
       .mutation(({ ctx, input }) =>
         tx((db) => revokeByOrder(db, input.id, "admin:" + ctx.user.id)),
       ),
+    inbox: enabled.query(({ ctx }) =>
+      tx(
+        async (db) =>
+          (
+            await db.query(
+              `SELECT i.draft_id,i.body FROM inbox i JOIN cleared_threads t ON t.id=i.thread_id AND t.buyer_hash=i.buyer_hash JOIN creator_personas p ON p.id=t.persona_id WHERE i.buyer_hash=$1 AND t.external_channel='in_app' AND t.status='open' AND t.risk_score<50 AND p.is_active ORDER BY i.created_at DESC LIMIT 50`,
+              [pseudonym("buyer", String(ctx.user.id))],
+            )
+          ).rows,
+      ),
+    ),
     mine: enabled.query(({ ctx }) =>
       tx(
         async (db) =>
