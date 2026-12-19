@@ -128,8 +128,11 @@ export async function settle(db: DB, e: Payment) {
 
 const gateQuery = `SELECT o.*,p.display_name,p.is_active,p.digital_delivery_enabled,p.custom_requests_enabled,
  t.status,t.age_gate_status,t.risk_score,f.offer_type,f.is_active AS offer_active,f.compliance_approved
- FROM fulfillment_orders o JOIN conversation_threads t ON t.id=o.thread_id AND t.buyer_hash=o.buyer_hash
- JOIN digital_offers f ON f.id=o.offer_id AND f.persona_id=t.persona_id JOIN creator_personas p ON p.id=t.persona_id`;
+ FROM fulfillment_orders o JOIN cleared_threads t ON t.id=o.thread_id AND t.buyer_hash=o.buyer_hash
+ JOIN digital_offers f ON f.id=o.offer_id AND f.persona_id=t.persona_id JOIN creator_personas p ON p.id=t.persona_id
+ JOIN checkout_bindings cb ON cb.provider=o.provider AND cb.reference=o.reference AND cb.thread_id=t.id AND cb.offer_id=f.id
+ JOIN provider_products m ON m.provider=o.provider AND m.product_code=cb.product_code AND m.offer_id=f.id
+ AND m.valid_until>now() AND m.price_cents=f.price_cents AND m.currency=f.currency`;
 export async function generateForOrder(
   db: DB,
   id: string,
@@ -137,6 +140,15 @@ export async function generateForOrder(
   selected?: string,
 ) {
   const g = await row(db, gateQuery + " WHERE o.id=$1 FOR UPDATE", [id]);
+  if (!g && !reviewer) {
+    const held = await row(
+      db,
+      "UPDATE fulfillment_orders SET delivery_status='manual_review' WHERE id=$1 AND delivery_status='queued' RETURNING id",
+      [id],
+    );
+    if (held) await audit(db, "worker", "clearance_hold", id);
+    return false;
+  }
   if (!g || g.delivery_status !== (reviewer ? "manual_review" : "queued"))
     return false;
   const a = await row(
@@ -163,10 +175,11 @@ export async function generateForOrder(
     [id, a.id, g.buyer_hash, fp],
   );
   await put(
+    db,
     "copies",
     d.watermarked_storage_key,
     await watermark(
-      await master(a.storage_key, a.sha256_hash),
+      await master(db, a.storage_key, a.sha256_hash),
       g.display_name,
       fp,
     ),
@@ -255,5 +268,5 @@ export async function consume(
     "INSERT INTO asset_access_logs(token_id,event_type,ip_hash) VALUES($1,$2,$3)",
     [t?.id ?? null, ok ? "view_granted" : "view_denied", ip],
   );
-  return ok ? copy(a.watermarked_storage_key) : null;
+  return ok ? copy(db, a.watermarked_storage_key) : null;
 }
