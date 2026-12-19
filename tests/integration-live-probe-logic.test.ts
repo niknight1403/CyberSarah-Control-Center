@@ -152,7 +152,12 @@ describe("Resend: DNS-Records", () => {
 
   it("erkennt einen Record trotz DNS-Chunking", () => {
     const record = extractResendRecords(domainDetail)[1]!;
-    expect(dnsRecordIsPresent(record, ['"p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQ" "rest"'])).toBe(true);
+    expect(dnsRecordIsPresent(record, ['"p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNA" "DCBiQKBgQ"'])).toBe(true);
+    expect(dnsRecordIsPresent(record, ['"p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQ" "rest"'])).toBe(false);
+    expect(dnsRecordIsPresent(record, [record.value.replace(/Q$/, "q")])).toBe(false);
+    expect(dnsRecordIsPresent(record, [record.value.slice(0, 32)])).toBe(false);
+    expect(dnsRecordIsPresent(record, [record.value.slice(0, 32), record.value.slice(32)])).toBe(false);
+    expect(dnsRecordIsPresent({ ...record, value: "" }, [record.value])).toBe(false);
     expect(dnsRecordIsPresent(record, ['"v=spf1 include:amazonses.com ~all"'])).toBe(false);
     expect(dnsRecordIsPresent(record, [])).toBe(false);
   });

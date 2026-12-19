@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { describeMobileReadiness } from "@/lib/mobile-readiness-logic";
+import { CORE_TABLE_NAMES, evaluateSchemaHealth, schemaReadinessStatus } from "@/lib/schema-health-logic";
 
 describe("mobile readiness wiring regression", () => {
   const read = (path: string) => readFileSync(path, "utf8");
@@ -10,8 +11,12 @@ describe("mobile readiness wiring regression", () => {
     expect(server).toContain("const database = await checkDatabaseHealth()");
     // Bereitschaft haengt jetzt an Datenbank UND Schema: eine erreichbare
     // Datenbank ohne Kerntabellen ist fuer den Funnel nicht bereit.
-    expect(server).toContain("const ready = database && (schema?.ok ?? true)");
-    expect(server).toContain("res.status(ready ? 200 : 503)");
+    expect(server).toContain("const schema = await checkCoreTables()");
+    expect(server).toContain("const status = schemaReadinessStatus(database, schema)");
+    expect(server).toMatch(/res\.status\(status\)\.json\(\{\s+ok: status === 200,/);
+    expect(schemaReadinessStatus(true, null)).toBe(503);
+    expect(schemaReadinessStatus(true, evaluateSchemaHealth([]))).toBe(503);
+    expect(schemaReadinessStatus(true, evaluateSchemaHealth(CORE_TABLE_NAMES))).toBe(200);
     expect(server).toContain('app.get("/api/schema-health"');
     const client = read("lib/mobile-readiness-client.ts");
     expect(client).toContain('new URL("/api/ready", parsed)');
