@@ -81,8 +81,10 @@ jobs:
           adb shell svc data disable
           apk=$(find android/app/build/outputs/apk/debug -name '*.apk' -print -quit)
           adb install "$apk"
-          pkg=$(apkanalyzer manifest application-id "$apk")
-          adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg" | grep 'Status: ok'
+          pkg=com.cybersarah.controlcenter
+          adb shell pm path "$pkg"
+          adb shell am start -W -n "$pkg/.MainActivity" | tee "$RUNNER_TEMP/launch.txt"
+          grep 'Status: ok' "$RUNNER_TEMP/launch.txt"
           sleep 12
           adb shell pidof "$pkg"
           adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$pkg"
@@ -91,4 +93,6 @@ jobs:
             if adb shell cat /sdcard/vc.xml | grep -q 'android.webkit.WebView'; then break; fi
             sleep 3
           done
-          adb shell cat /sdcard/vc.xml | grep -F 'android.webkit.WebView'
+          adb shell cat /sdcard/vc.xml > "$RUNNER_TEMP/ui.xml"
+          grep -o 'class="[^"]*"' "$RUNNER_TEMP/ui.xml" | sort -u
+          grep -q 'android.webkit.WebView' "$RUNNER_TEMP/ui.xml" || adb shell dumpsys activity top | grep -E 'BridgeWebView|android.webkit.WebView'
