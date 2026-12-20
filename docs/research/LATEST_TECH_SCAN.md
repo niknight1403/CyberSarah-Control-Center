@@ -1,4 +1,4 @@
-# 📡 Tech-Scan 2026-12-19
+# 📡 Tech-Scan 2026-12-20
 
 9 relevante Funde (Mindest-Relevanz 3, max. 4 je Bereich):
 
@@ -11,16 +11,16 @@
 - **[GitHub] [reachsaichandan-wq/KokilaMusic](https://github.com/reachsaichandan-wq/KokilaMusic)** (9★) — Relevanz 10, Bereich: Mobile-Stack/DevOps
   Free, open-source YouTube Music client for Android & iPhone: no ads, background play, synced lyrics, downloads, Dynamic Island, Listen Together and Wrapped. Topics: ad-free, android, android-app, dynamic-island, expo, io
 
-- **[GitHub] [yazinsai/localgpt](https://github.com/yazinsai/localgpt)** (52★) — Relevanz 10, Bereich: Mobile-Stack/Agenten-Kern
+- **[GitHub] [yazinsai/localgpt](https://github.com/yazinsai/localgpt)** (55★) — Relevanz 10, Bereich: Mobile-Stack/Agenten-Kern
   Chat with your own LLM on iOS and Android. Run Ollama, llama.cpp, LM Studio or vLLM on your computer and connect by QR code or server URL. Topics: android, chatgpt, expo, ios, llama-cpp, lm-studio, local-llm, ollama, ope
 
-- **[GitHub] [agentrail-co/agentrail](https://github.com/agentrail-co/agentrail)** (141★) — Relevanz 9, Bereich: Agenten-Kern/DevOps
+- **[GitHub] [agentrail-co/agentrail](https://github.com/agentrail-co/agentrail)** (187★) — Relevanz 9, Bereich: Agenten-Kern/DevOps
   Open-source Agent Experience (AX) platform. See how AI agents discover, choose, and use your product and fix where they get stuck. Topics: a2a, agent-analytics, agent-evals, agent-readiness, ai-agents, cli, developer-too
 
-- **[GitHub] [future-agi/omega](https://github.com/future-agi/omega)** (2,120★) — Relevanz 9, Bereich: Agenten-Kern/DevOps
+- **[GitHub] [future-agi/omega](https://github.com/future-agi/omega)** (2,376★) — Relevanz 9, Bereich: Agenten-Kern/DevOps
   Next-generation open-source framework for long-running, self-improving autonomous AI agents and agent teams (Apache-2.0) Topics: agent-framework, ai-agents, autonomous-agents, mcp, multi-agent, open-source, python, types
 
-- **[GitHub] [mirabase/mirabase](https://github.com/mirabase/mirabase)** (878★) — Relevanz 9, Bereich: Agenten-Kern/Backend
+- **[GitHub] [mirabase/mirabase](https://github.com/mirabase/mirabase)** (930★) — Relevanz 9, Bereich: Agenten-Kern/Backend
   An open-source context system for AI agents and teams. Agentic Dropbox with memory and more: people and agents share versioned files and knowledge, and each agent gets cited context for its task. Topics: agent-memory, ag
 
 - **[GitHub] [uday7981/preflight-ios](https://github.com/uday7981/preflight-ios)** (7★) — Relevanz 9, Bereich: Mobile-Stack
