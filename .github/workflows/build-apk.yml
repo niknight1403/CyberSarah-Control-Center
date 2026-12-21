@@ -21,6 +21,7 @@ concurrency:
 jobs:
   build-apk:
     name: Expo-Web-Export → Capacitor → Gradle-APK (Entwicklung + Admin)
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -214,7 +215,7 @@ jobs:
           path: android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
 
-      - name: APKs, AAB und Web-Paket veroeffentlichen
+      - name: Release-Entwurf mit gepruefter Quellrevision erstellen
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.VERSION }}
@@ -261,10 +262,23 @@ jobs:
           Variante) direkt in der Play Console hochladen — siehe
           docs/PLAY_STORE_SUBMISSION_GUIDE.md und docs/APK_VARIANTEN.md."
           RELEASE_FILES="CyberSarah-ControlCenter-v${VERSION}-dev.apk CyberSarah-ControlCenter-v${VERSION}-admin.apk CyberSarah-ControlCenter-v${VERSION}-release.aab CyberSarah-ControlCenter-v${VERSION}-manifest.json CyberSarah-ControlCenter-v${VERSION}-SHA256SUMS.txt ${WEB_ZIP}"
+          # Bind the release to the commit that actually produced the binaries.
+          SOURCE_SHA="$(git rev-parse --verify HEAD)"
+          test "$SOURCE_SHA" = "$GITHUB_SHA"
+          test "$(jq -er '.source.commitSha' "CyberSarah-ControlCenter-v${VERSION}-manifest.json")" = "$SOURCE_SHA"
+
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" $RELEASE_FILES --clobber
-          else
-            gh release create "$TAG" $RELEASE_FILES \
-              --title "CyberSarah Control Center v${VERSION} (Entwicklungs-APK + Admin-APK + Play-Store-AAB)" \
-              --notes "$NOTES"
+            echo "Release $TAG already exists; refusing to replace its assets." >&2
+            exit 1
           fi
+
+          # POST is an atomic create; it fails if the tag already exists.
+          # Never move an existing tag, including after a partial release attempt.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/$TAG" -f sha="$SOURCE_SHA" >/dev/null
+          TAG_SHA="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha')"
+          test "$TAG_SHA" = "$SOURCE_SHA"
+          gh release create "$TAG" $RELEASE_FILES \
+            --verify-tag --draft \
+            --title "CyberSarah Control Center v${VERSION} (Entwicklungs-APK + Admin-APK + Play-Store-AAB)" \
+            --notes "$NOTES"
