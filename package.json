@@ -115,7 +115,7 @@
     "stripe": "^22.6.1",
     "superjson": "^2.2.6",
     "tailwind-merge": "^3.6.0",
-    "tar": "^7.5.22",
+    "tar": "^8.1.9",
     "zod": "^4.2.1"
   },
   "devDependencies": {
