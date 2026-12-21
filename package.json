@@ -112,7 +112,7 @@
     "react-native-web": "~0.21.4",
     "react-native-webview": "13.16.2",
     "react-native-worklets": "0.10.5",
-    "stripe": "^22.6.1",
+    "stripe": "^23.4.0",
     "superjson": "^2.2.6",
     "tailwind-merge": "^3.6.0",
     "tar": "^7.5.22",
