@@ -1,3 +1,4 @@
+import { SprintQueue } from "@/components/SprintQueue";
 import { VirtualQueue, BuyerCopies } from "@/components/VirtualQueue";
 import {useMemo,useState} from "react";
 import {Linking,Pressable,ScrollView,StyleSheet,Text,View} from "react-native";
@@ -163,6 +164,7 @@ export default function AiInfluenzaTeamScreen(){
 
                 {isAdmin?<>
           {activeView.id==="revenue"?<>
+            <SprintQueue />
             <Text style={s.sectionTitle}>Revenue Dashboard</Text>
             <View style={s.metrics}>
               <Metric label="Aufträge" value={overview.data?.counts.orders??"—"}/>

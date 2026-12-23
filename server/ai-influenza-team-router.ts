@@ -1,3 +1,4 @@
+import { sprintRouter } from "./sprint-router";
 import { industryStatus } from "./industry-agent";
 import { collectChannelAutopilotSnapshot } from "./channel-autopilot";
 import { aiInfluenzaGuestCheckoutAvailable, aiInfluenzaPublicSales } from "./ai-influenza-public-sales";
@@ -43,6 +44,7 @@ import { GROWTH_PILOT_REVIEW } from "./growth-pilot-review";
 const packageId=z.enum(AI_INFLUENZA_PACKAGE_IDS);
 
 export const aiInfluenzaTeamRouter=router({
+  sprint:sprintRouter,
   publicSales:publicProcedure.query(() => aiInfluenzaPublicSales(process.env)),
   industryToday:adminProcedure.query(async () => industryStatus(await collectChannelAutopilotSnapshot())),
   personaSales:adminProcedure.query(() => aiPersonaSalesMetrics()),
@@ -124,6 +126,7 @@ export const aiInfluenzaTeamRouter=router({
    * und spaeterer Auftrag zuordnen lassen.
    */
   guestCheckout:publicProcedure.input(z.object({
+    visit:z.string().uuid().optional(),
     packageId:z.enum(AI_INFLUENZA_PACKAGE_IDS),
     persona:z.enum(AI_PERSONA_IDS).optional(),
     email:z.string().trim().email().max(200).optional(),
@@ -139,6 +142,7 @@ export const aiInfluenzaTeamRouter=router({
       const checkout=await createAiInfluenzaGuestCheckoutSession({
         packageId:input.packageId,
         orderId:orderReference,
+        visit:input.visit,
         email:input.email??null,
         persona,
       });
