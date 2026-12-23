@@ -25,8 +25,29 @@ const REACT_COMPILER_RULES = {
   "react-hooks/preserve-manual-memoization": "warn",
 };
 
+// Expo 58 includes eslint-plugin-react 7.37.5, which still calls the
+// context getters removed by ESLint 10. Keep the original rules and settings.
+function reactCompat(config) {
+  const plugin = config.plugins?.react;
+  if (!plugin) return config;
+  const rules = Object.fromEntries(Object.entries(plugin.rules).map(([name, rule]) => [
+    name, {
+      ...rule,
+      create(context) {
+        const legacy = Object.create(context, {
+          getFilename: { value: () => context.filename },
+          getSourceCode: { value: () => context.sourceCode },
+          getPhysicalFilename: { value: () => context.physicalFilename },
+        });
+        return rule.create(legacy);
+      },
+    },
+  ]));
+  return { ...config, plugins: { ...config.plugins, react: { ...plugin, rules } } };
+}
+
 export default defineConfig([
-  expoConfig,
+  expoConfig.map(reactCompat),
   {
     ignores: [
       "dist/*",
