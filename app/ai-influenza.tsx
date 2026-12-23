@@ -105,6 +105,8 @@ export default function AiInfluenzaVerkaufsseite() {
       setBriefError("Das Leistungsblatt konnte nicht geöffnet werden. Bitte versuche es erneut.");
     }
   }
+  const sales = trpc.aiInfluenzaTeam.publicSales.useQuery(undefined, { retry: false, staleTime: 30_000 });
+  const starterAvailable = !sales.isError && sales.data?.packages.some((p) => p.id === "starter" && p.checkoutConfigured);
   const guestCheckout = trpc.aiInfluenzaTeam.guestCheckout.useMutation();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -176,7 +178,7 @@ export default function AiInfluenzaVerkaufsseite() {
                 : "Für regelmäßige Beiträge gibt es Starter. Für eine Kampagne mit Kurzvideos kannst du den Growth-Piloten anfragen."}
             </Text>
             {recommendation && <Text style={styles.stepDetail}>
-              {recommendation.name} · {recommendation.format} passen zum Paket {AI_INFLUENZA_INTRO_PACKAGE_LABELS[recommendation.packageId]}.
+              {recommendation.name} · {recommendation.format} · Empfehlung für dich – {AI_INFLUENZA_INTRO_PACKAGE_LABELS[recommendation.packageId]}
             </Text>}
             <StatusChip label="Veröffentlichung nach Freigabe" accent="magenta" />
             <GlowButton label={`Pakete ab ${euro(AI_INFLUENZA_PACKAGES.starter.monthlyPriceCents)} im Monat vergleichen`}
@@ -227,16 +229,19 @@ export default function AiInfluenzaVerkaufsseite() {
                   ))}
                 </View>
                 <GlowButton
-                  label={packageId === "growth" ? "Growth-Pilot anfragen" : packageId === "elite" ? "Elite anfragen" : `Für ${euro(pkg.monthlyPriceCents)} im Monat zu Stripe`}
+                  label={packageId === "growth" ? "Growth-Pilot anfragen" : packageId === "elite" ? "Elite anfragen" : !starterAvailable ? "Starter anfragen" : `Für ${euro(pkg.monthlyPriceCents)} im Monat zu Stripe`}
                   accent="magenta"
                   variant={pkg.id === AI_INFLUENZA_ENTRY_PACKAGE_ID ? "primary" : "secondary"}
                   disabled={packageId === "starter" && guestCheckout.isPending}
-                  onPress={() => packageId === "starter" ? void startGuestCheckout("starter") : chooseInquiry(packageId)}
+                  onPress={() => packageId === "starter" && starterAvailable ? void startGuestCheckout("starter") : chooseInquiry(packageId)}
                 />
-                {packageId === "starter" && !checkoutError && checkout !== "cancelled" ? (
+                {packageId === "starter" && !sales.isLoading && !starterAvailable ? (
+                  <Text style={styles.small}>Die Online-Buchung ist aktuell nicht verfügbar. Du kannst uns unverbindlich anfragen.</Text>
+                ) : null}
+                {packageId === "starter" && starterAvailable && !checkoutError && checkout !== "cancelled" ? (
                   <GlowButton label="Fragen zu Starter stellen" accent="cyan" variant="secondary" onPress={() => chooseInquiry("starter")} />
                 ) : null}
-                {packageId === "starter" && (checkoutError || checkout === "cancelled") ? (
+                {packageId === "starter" && starterAvailable && (checkoutError || checkout === "cancelled") ? (
                   <View>
                     <Text style={styles.checkoutError} accessibilityRole="alert">
                       {checkoutError || "Du bist von Stripe zurückgekehrt. Hast du noch Fragen zum Starter-Paket?"}
