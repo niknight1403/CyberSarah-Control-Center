@@ -1,5 +1,6 @@
+import industries from "@/lib/industry-plans.json";
 import { router } from "expo-router";
-import { getAiPersonaId } from "../lib/ai-persona-catalog";
+import { AI_PERSONAS, getAiPersonaId } from "../lib/ai-persona-catalog";
 /**
  * Oeffentliche Verkaufsseite des AI Influenza Teams.
  *
@@ -26,7 +27,10 @@ import { GlassCard, GlowButton, StatusChip } from "@/components/glass/glass-prim
 import { ScreenContainer } from "@/components/screen-container";
 import {
   AI_INFLUENZA_INTRO_LIMITS,
-  AI_INFLUENZA_INTRO_PACKAGE_CHOICES,
+  PUBLIC_PACKAGES,
+  PUBLIC_INTERESTS,
+  initialInterest,
+  validIntroEmail,
   AI_INFLUENZA_INTRO_PACKAGE_LABELS,
   AI_INFLUENZA_INTRO_WINDOWS,
   AI_INFLUENZA_INTRO_WINDOW_LABELS,
@@ -46,8 +50,6 @@ import { LegalFooter } from "@/components/legal/legal-footer";
 import { glassDepth, glassPalette, glassRadii, glassSurface } from "@/lib/design/future-glass";
 import { trpc } from "@/lib/trpc";
 
-const PACKAGE_ORDER = ["starter", "growth", "elite"] as const;
-
 function euro(cents: number) {
   return new Intl.NumberFormat("de-DE", {
     style: "currency",
@@ -57,15 +59,16 @@ function euro(cents: number) {
 }
 
 const ABLAUF: readonly { step: string; detail: string }[] = [
-  { step: "1 · Analyse", detail: "Wir lesen deinen Markt, deine Wettbewerber und deine bisherigen Kanaele. Ergebnis: eine belegte Ausgangslage statt Bauchgefuehl." },
-  { step: "2 · Aufbau", detail: "Zielgruppe, Angebot und Preislogik werden festgelegt, die Kampagnen und Content-Pakete daraus abgeleitet." },
-  { step: "3 · Betrieb", detail: "Das Team bereitet die vereinbarten Inhalte vor. Veröffentlichung erst nach Freigabe; Status und Kosten bleiben nachvollziehbar." },
-  { step: "4 · Auswertung", detail: "Monatlicher Report: Umsatz, Kosten, Marge je Auftrag. Was nicht traegt, fliegt raus." },
+  { step: "1 · Analyse", detail: "Wir prüfen, wen du mit deinen Kanälen erreichst und wie sich dein Angebot von der Konkurrenz unterscheidet." },
+  { step: "2 · Aufbau", detail: "Wir stimmen Zielgruppe, Angebot und Preise mit dir ab und planen die passenden Beiträge." },
+  { step: "3 · Betrieb", detail: "Das Team bereitet die vereinbarten Inhalte vor. Du prüfst die Entwürfe vor der Veröffentlichung." },
+  { step: "4 · Auswertung", detail: "Wir vergleichen Reichweite und belegte Ergebnisse mit deinen Zielen und leiten die nächsten Schritte ab." },
 ];
 
 export default function AiInfluenzaVerkaufsseite() {
   const styles = useMemo(() => createStyles(), []);
   const scroll = useRef<ScrollView>(null);
+  const packageOffset = useRef(0);
   const introOffset = useRef(0);
 
   const startGuestCheckout = async (packageId: AiInfluenzaPackageId) => {
@@ -85,6 +88,15 @@ export default function AiInfluenzaVerkaufsseite() {
     }
   };
   const [checkoutError, setCheckoutError] = useState("");
+  const [planError, setPlanError] = useState(false);
+  async function openCafePlan(path = "/content-plan-cafe") {
+    setPlanError(false);
+    try {
+      await Linking.openURL(`${getApiBaseUrl()}${path}`);
+    } catch {
+      setPlanError(true);
+    }
+  }
   const [briefError, setBriefError] = useState("");
   async function openPilotBrief() {
     setBriefError("");
@@ -94,17 +106,22 @@ export default function AiInfluenzaVerkaufsseite() {
       setBriefError("Das Leistungsblatt konnte nicht geöffnet werden. Bitte versuche es erneut.");
     }
   }
+  const sales = trpc.aiInfluenzaTeam.publicSales.useQuery(undefined, { retry: false, staleTime: 30_000 });
+  const starterAvailable = !sales.isError && sales.data?.packages.some((p) => p.id === "starter" && p.checkoutConfigured);
   const guestCheckout = trpc.aiInfluenzaTeam.guestCheckout.useMutation();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [company, setCompany] = useState("");
   const [goal, setGoal] = useState("");
-  const { interest, checkout, persona: rawPersona } = useLocalSearchParams<{ persona?: string; interest?: string; checkout?: string }>();
+  const { interest, checkout, topic, persona: rawPersona } = useLocalSearchParams<{ topic?: string; persona?: string; interest?: string; checkout?: string }>();
   const persona = getAiPersonaId(rawPersona);
+  const recommendation = persona ? AI_PERSONAS[persona] : null;
+  const industry = industries.find((item) => item.slug === topic);
+  const cafe = topic === "cafe";
   const [packageChoice, setPackageChoice] = useState<AiInfluenzaIntroPackageChoice>(
-    interest === "growth" || interest === "elite" ? interest : "unsure",
+    initialInterest(interest ?? recommendation?.packageId),
   );
-  function chooseInquiry(packageId: "starter" | "growth" | "elite") {
+  function chooseInquiry(packageId: AiInfluenzaPackageId) {
     setPackageChoice(packageId);
     scroll.current?.scrollTo({ y: introOffset.current, animated: true });
   }
@@ -131,7 +148,7 @@ export default function AiInfluenzaVerkaufsseite() {
 
   const canSubmit =
     name.trim().length >= AI_INFLUENZA_INTRO_LIMITS.name.min &&
-    email.includes("@") &&
+    validIntroEmail(email) &&
     consent &&
     !requestIntro.isPending;
 
@@ -156,17 +173,24 @@ export default function AiInfluenzaVerkaufsseite() {
         <ScrollView ref={scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           <View style={styles.header}>
             <Text style={styles.eyebrow}>CYBERSARAH · AI INFLUENZA TEAM</Text>
-            <Text style={styles.title}>Ein KI-Marketing-Team, das seine Arbeit belegt.</Text>
+            <Text style={styles.title}>{cafe ? "Vom Frühstücksangebot zum fertigen Café-Beitrag" : industry ? `Social Media für ${industry.name}` : "Was möchtest du auf Social Media erreichen?"}</Text>
             <Text style={styles.lead}>
-              Acht spezialisierte Agenten arbeiten an Marktanalyse, CRM, Angeboten, Content, Video und Reporting.
-              Du siehst jeden Schritt, jeden Kostenpunkt und jeden Umsatz im Dashboard. Keine Blackbox, keine
-              Mindestlaufzeit.
+              {cafe
+                ? "Du lieferst Speisekarte, Öffnungszeiten und Tonfall. Wir erstellen daraus Texte und Bildideen für deine Gäste."
+                : industry ? industry.hook + " " + industry.show : "Für regelmäßige Beiträge gibt es Starter. Für eine Kampagne mit Kurzvideos kannst du den Growth-Piloten anfragen."}
             </Text>
-            <StatusChip label="Monatlich kündbar" accent="magenta" />
+            {recommendation && <Text style={styles.stepDetail}>
+              {recommendation.name} · {recommendation.format} · Empfehlung für dich – {AI_INFLUENZA_INTRO_PACKAGE_LABELS[recommendation.packageId]}
+            </Text>}
+            <StatusChip label="Veröffentlichung nach Freigabe" accent="magenta" />
+            <GlowButton label={`Pakete ab ${euro(AI_INFLUENZA_PACKAGES.starter.monthlyPriceCents)} im Monat vergleichen`}
+              accent="magenta" onPress={() => scroll.current?.scrollTo({ y: packageOffset.current, animated: true })} />
+            <GlowButton label="Unverbindlich beraten lassen" accent="cyan" variant="secondary"
+              onPress={() => scroll.current?.scrollTo({ y: introOffset.current, animated: true })} />
           </View>
 
           <GlassCard accent="magenta" style={styles.card}>
-            <Text style={styles.kicker}>SO LAEUFT ES</Text>
+            <Text style={styles.kicker}>SO LÄUFT ES</Text>
             {ABLAUF.map((item) => (
               <View key={item.step} style={styles.row}>
                 <Text style={styles.stepLabel}>{item.step}</Text>
@@ -182,34 +206,45 @@ export default function AiInfluenzaVerkaufsseite() {
             <Text style={styles.deliverable}>· Persona „Jules“: zeigt im Bild-Post Bohne, Mahlgrad und Zubereitung.</Text>
             <Text style={styles.deliverable}>· Persona „Nika“: beantwortet die Frage „Für welche Brühmethode passt sie?“</Text>
             <Text style={styles.tinyNote}>Redaktionelles Beispiel, keine Kundenreferenz und keine Aussage über erzielte Reichweite.</Text>
+            <GlowButton label="Wochenpläne für sieben Branchen" accent="cyan" variant="secondary" onPress={() => void openCafePlan("/branchen")} />
+            <GlowButton label="Café-Wochenplan ansehen" accent="cyan" variant="secondary" onPress={() => void openCafePlan()} />
+            {planError ? <Text style={styles.error} accessibilityRole="alert">Der Wochenplan konnte nicht geöffnet werden.</Text> : null}
           </GlassCard>
 
           <GlowButton label="Persona-Kits in der App öffnen" accent="cyan" variant="secondary"
             onPress={() => router.push({ pathname: "/persona-kit", params: persona ? { persona } : {} })} />
-          <Text style={styles.sectionTitle}>Pakete</Text>
-          {PACKAGE_ORDER.map((packageId) => {
+          <Text style={styles.sectionTitle} onLayout={(event) => { packageOffset.current = event.nativeEvent.layout.y; }}>Pakete</Text>
+          {PUBLIC_PACKAGES.map((packageId) => {
             const pkg = AI_INFLUENZA_PACKAGES[packageId];
             const pilot = packageId === "growth" ? AI_INFLUENZA_GROWTH_PILOT : null;
             return (
               <GlassCard key={pkg.id} accent="magenta" style={styles.card}>
+                {recommendation?.packageId === packageId && <StatusChip label={`Passend zu ${recommendation.name}`} accent="cyan" />}
                 <View style={styles.packageHead}>
-                  <Text style={styles.packageName}>{pilot ? "Growth-Pilot" : pkg.name}</Text>
+                  <Text style={styles.packageName}>{AI_INFLUENZA_INTRO_PACKAGE_LABELS[packageId]}</Text>
                   <Text style={styles.price}>{packageId === "elite" ? "Auf Anfrage" : euro(pilot?.priceCents ?? pkg.monthlyPriceCents)}</Text>
                 </View>
                 <Text style={styles.priceNote}>{pilot ? "Einmalig für 30 Tage, inkl. gesetzlicher USt. · keine automatische Verlängerung" : packageId === "elite" ? "Leistung, Kapazität und Preis nach gemeinsamer Abstimmung. Kein Direktkauf." : "pro Monat, inkl. gesetzlicher USt. · monatlich kündbar"}</Text>
+                <Text style={styles.small}>{pilot ? "Für einen 30-Tage-Test mit Videos auf einem Kanal." : packageId === "starter" ? "Für einen regelmäßigen Redaktionsplan mit Bildern und Texten." : "Für individuelle Anforderungen nach einem Erstgespräch."}</Text>
                 <View style={styles.deliverables}>
                   {(pilot?.deliverables ?? pkg.deliverables).map((item) => (
                     <Text key={item} style={styles.deliverable}>· {item}</Text>
                   ))}
                 </View>
                 <GlowButton
-                  label={packageId === "growth" ? "Growth-Pilot anfragen" : packageId === "elite" ? "Elite anfragen" : `Für ${euro(pkg.monthlyPriceCents)} im Monat zu Stripe`}
+                  label={packageId === "growth" ? "Growth-Pilot anfragen" : packageId === "elite" ? "Elite anfragen" : !starterAvailable ? "Starter anfragen" : `Für ${euro(pkg.monthlyPriceCents)} im Monat zu Stripe`}
                   accent="magenta"
                   variant={pkg.id === AI_INFLUENZA_ENTRY_PACKAGE_ID ? "primary" : "secondary"}
                   disabled={packageId === "starter" && guestCheckout.isPending}
-                  onPress={() => packageId === "starter" ? void startGuestCheckout("starter") : chooseInquiry(packageId)}
+                  onPress={() => packageId === "starter" && starterAvailable ? void startGuestCheckout("starter") : chooseInquiry(packageId)}
                 />
-                {packageId === "starter" && (checkoutError || checkout === "cancelled") ? (
+                {packageId === "starter" && !sales.isLoading && !starterAvailable ? (
+                  <Text style={styles.small}>Die Online-Buchung ist aktuell nicht verfügbar. Du kannst uns unverbindlich anfragen.</Text>
+                ) : null}
+                {packageId === "starter" && starterAvailable && !checkoutError && checkout !== "cancelled" ? (
+                  <GlowButton label="Fragen zu Starter stellen" accent="cyan" variant="secondary" onPress={() => chooseInquiry("starter")} />
+                ) : null}
+                {packageId === "starter" && starterAvailable && (checkoutError || checkout === "cancelled") ? (
                   <View>
                     <Text style={styles.checkoutError} accessibilityRole="alert">
                       {checkoutError || "Du bist von Stripe zurückgekehrt. Hast du noch Fragen zum Starter-Paket?"}
@@ -227,7 +262,7 @@ export default function AiInfluenzaVerkaufsseite() {
 
           <View onLayout={(event) => { introOffset.current = event.nativeEvent.layout.y; }}>
           <GlassCard accent="cyan" style={styles.card}>
-            <Text style={styles.kicker}>ERSTGESPRAECH ANFRAGEN</Text>
+            <Text style={styles.kicker}>ERSTGESPRÄCH ANFRAGEN</Text>
             <Text style={styles.small}>
               Du willst vor der Paketwahl sprechen? Schreib uns hier. Die Anfrage ist ein Kontaktwunsch von dir,
               kein Abo und keine Zahlung. Wir antworten per E-Mail zur Terminabstimmung.
@@ -236,6 +271,7 @@ export default function AiInfluenzaVerkaufsseite() {
             <TextInput
               style={styles.input}
               value={name}
+              maxLength={AI_INFLUENZA_INTRO_LIMITS.name.max}
               onChangeText={setName}
               placeholder="Name"
               placeholderTextColor={glassSurface.textMuted}
@@ -246,6 +282,7 @@ export default function AiInfluenzaVerkaufsseite() {
             <TextInput
               style={styles.input}
               value={email}
+              maxLength={AI_INFLUENZA_INTRO_LIMITS.email.max}
               onChangeText={setEmail}
               placeholder="E-Mail-Adresse"
               placeholderTextColor={glassSurface.textMuted}
@@ -258,6 +295,7 @@ export default function AiInfluenzaVerkaufsseite() {
             <TextInput
               style={styles.input}
               value={company}
+              maxLength={AI_INFLUENZA_INTRO_LIMITS.company.max}
               onChangeText={setCompany}
               placeholder="Unternehmen (optional)"
               placeholderTextColor={glassSurface.textMuted}
@@ -268,7 +306,7 @@ export default function AiInfluenzaVerkaufsseite() {
 
             <Text style={styles.fieldLabel}>Paket, das dich interessiert</Text>
             <View style={styles.chipRow}>
-              {AI_INFLUENZA_INTRO_PACKAGE_CHOICES.map((choice) => {
+              {PUBLIC_INTERESTS.map((choice) => {
                 const active = packageChoice === choice;
                 return (
                   <Pressable
@@ -306,6 +344,8 @@ export default function AiInfluenzaVerkaufsseite() {
               })}
             </View>
 
+            {industry && !goal && <GlowButton label="Beispiel für meine Branche übernehmen" accent="cyan" variant="secondary"
+              onPress={() => setGoal(`Ich interessiere mich für den Wochenplan für ${industry.name}. Mein Ziel sind mehr ${industry.metric}. Welches Paket passt dazu?`)} />}
             <TextInput
               style={[styles.input, styles.inputMultiline]}
               value={goal}
@@ -350,6 +390,7 @@ export default function AiInfluenzaVerkaufsseite() {
               />
             )}
 
+            {email.length > 0 && !validIntroEmail(email) ? <Text style={styles.error}>Bitte prüfe deine E-Mail-Adresse.</Text> : null}
             {confirmation ? <Text style={styles.success}>{confirmation}</Text> : null}
             {error ? <Text style={styles.error}>{error}</Text> : null}
             <Text style={styles.tinyNote}>
@@ -365,7 +406,7 @@ export default function AiInfluenzaVerkaufsseite() {
             </Text>
           </GlassCard>
 
-          <LegalFooter context="AI Influenza Team" />
+          <LegalFooter />
         </ScrollView>
       </ScreenContainer>
     </GlassBackdrop>
@@ -386,7 +427,7 @@ function createStyles() {
     stepLabel: { color: glassSurface.textPrimary, fontSize: 14, fontWeight: "700" },
     stepDetail: { color: glassSurface.textMuted, fontSize: 13, lineHeight: 19 },
     sectionTitle: { color: glassSurface.textPrimary, fontSize: 20, fontWeight: "800", paddingTop: 8 },
-    packageHead: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" },
+    packageHead: { flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "baseline", justifyContent: "space-between" },
     packageName: { color: glassSurface.textPrimary, fontSize: 18, fontWeight: "800" },
     price: { color: glassPalette.magenta, fontSize: 22, fontWeight: "800" },
     priceNote: { color: glassSurface.textMuted, fontSize: 12 },
@@ -406,7 +447,7 @@ function createStyles() {
     inputMultiline: { minHeight: 88, textAlignVertical: "top" },
     fieldLabel: { color: glassSurface.textMuted, fontSize: 12, letterSpacing: 0.6, paddingTop: 4 },
     chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-    chip: {
+    chip: { minHeight: 44, justifyContent: "center",
       borderColor: glassSurface.border,
       borderRadius: glassRadii.pill,
       borderWidth: 1,

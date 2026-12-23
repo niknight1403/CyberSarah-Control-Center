@@ -1,3 +1,5 @@
+import { industryStatus } from "./industry-agent";
+import { collectChannelAutopilotSnapshot } from "./channel-autopilot";
 import { aiInfluenzaGuestCheckoutAvailable, aiInfluenzaPublicSales } from "./ai-influenza-public-sales";
 import { AI_PERSONA_IDS, personaCheckoutAttribution } from "../lib/ai-persona-catalog";
 import { aiPersonaSalesMetrics } from "./ai-persona-sales-analytics";
@@ -42,6 +44,7 @@ const packageId=z.enum(AI_INFLUENZA_PACKAGE_IDS);
 
 export const aiInfluenzaTeamRouter=router({
   publicSales:publicProcedure.query(() => aiInfluenzaPublicSales(process.env)),
+  industryToday:adminProcedure.query(async () => industryStatus(await collectChannelAutopilotSnapshot())),
   personaSales:adminProcedure.query(() => aiPersonaSalesMetrics()),
   catalog:publicProcedure.query(()=>({
     businessUnit:"AI Influenza Team",

@@ -151,7 +151,7 @@ test(
       );
       const f = await row(
         db,
-        "INSERT INTO digital_offers(persona_id,code,title,offer_type,price_cents,is_active,compliance_approved) VALUES($1,'a','Pack','photo_pack',123,true,true) RETURNING id",
+        "INSERT INTO digital_offers(persona_id,code,title,offer_type,price_cents,is_active,compliance_approved) VALUES($1,'a','Pack','photo_pack',123,true,true) RETURNING id,title",
         [p.id],
       );
       const sharp = createRequire(join(process.cwd(), "package.json"))("sharp");
@@ -235,8 +235,6 @@ test(
       await assert.rejects(admin.approveAndDispatch(request));
       assert.equal((await caller(1, "user").delivery.inbox()).length, 1);
       assert.equal((await caller(2, "user").delivery.inbox()).length, 0);
-      const orm = await (await import("../server/db")).getDb();
-      await (orm!.$client as Pool).end();
       const event = {
         provider: "stripe" as const,
         event: "evt",
@@ -257,9 +255,28 @@ test(
       assert.equal(await generateForOrder(db, id), true);
       assert.equal(await generateForOrder(db, id), false);
       await db.query("COMMIT");
+      const buyer = caller(1, "user").delivery;
+      assert.deepEqual(await caller(2, "user").delivery.mine(), []);
+      assert.deepEqual(await buyer.mine(), [{ id, title: f.title }]);
+      await db.query("UPDATE clearances SET revoked_at=now()");
+      assert.deepEqual(await buyer.mine(), []);
+      assert.equal(Number((await admin.board()).personas[0].unverified), 1);
+      await assert.rejects(claim(db, id, "1"));
+      await db.query("UPDATE clearances SET revoked_at=null");
+      assert.equal(Number((await admin.board()).personas[0].unverified), 0);
+      await db.query("UPDATE creator_personas SET digital_delivery_enabled=false");
+      assert.deepEqual(await buyer.mine(), []);
+      await db.query("UPDATE creator_personas SET digital_delivery_enabled=true");
+      await db.query("UPDATE digital_assets SET age_rating='21_plus'");
+      assert.deepEqual(await buyer.mine(), []);
+      await db.query("UPDATE digital_assets SET age_rating='18_plus'");
+      assert.deepEqual(await buyer.mine(), [{ id, title: f.title }]);
       await assert.rejects(claim(db, id, "2"));
       const raw = (await claim(db, id, "1")).split("/").pop()!;
       await assert.rejects(claim(db, id, "1"));
+      assert.deepEqual(await buyer.mine(), []);
+      const orm = await (await import("../server/db")).getDb();
+      await (orm!.$client as Pool).end();
       await db.query("UPDATE clearances SET revoked_at=now()");
       assert.equal(await consume(db, raw, "hash"), null);
       await db.query("UPDATE clearances SET revoked_at=null");

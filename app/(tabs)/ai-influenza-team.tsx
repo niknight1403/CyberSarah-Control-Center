@@ -39,6 +39,8 @@ export default function AiInfluenzaTeamScreen(){
   const pilotReview=trpc.aiInfluenzaTeam.growthPilotReview.useQuery(undefined,{enabled:isAdmin,retry:false});
   const [growthOnly,setGrowthOnly]=useState(false);
   const introRequests=trpc.aiInfluenzaTeam.introRequests.useQuery({limit:20},{enabled:isAdmin,retry:false,refetchInterval:60_000});
+  const industry=trpc.aiInfluenzaTeam.industryToday.useQuery(undefined,{enabled:isAdmin,retry:false,refetchInterval:300_000});
+  const daily=industry.data;
   const personaSales=trpc.aiInfluenzaTeam.personaSales.useQuery(undefined,{enabled:isAdmin,retry:false,staleTime:60_000});
   const weekly=trpc.aiInfluenzaTeam.weeklyKpis.useQuery({weeks:8},{enabled:isAdmin,retry:false,refetchInterval:60_000});
   const priority=trpc.aiInfluenzaTeam.leadPriority.useQuery(undefined,{enabled:isAdmin,retry:false,refetchInterval:60_000});
@@ -76,20 +78,20 @@ export default function AiInfluenzaTeamScreen(){
       <View style={s.topBar}>
         <NavDrawerButton {...nav.hamburgerProps} tint={glassPalette.magenta}/>
         <View style={{flex:1}}>
-          <Text style={s.eyebrow}>CYBERSARAH · PHASE 7</Text>
+          <Text style={s.eyebrow}>CYBERSARAH · STUDIO</Text>
           <Text style={s.title}>AI Influenza Team</Text>
         </View>
-        <StatusChip label="Assisted" accent="magenta" live/>
+        <StatusChip label="Mit Freigabe" accent="magenta"/>
       </View>
       <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
         {process.env.EXPO_PUBLIC_VC_ENABLED==="true" && me.data && <>
-          {isAdmin && <VirtualQueue/>}
-          <BuyerCopies/>
+          {isAdmin && <VirtualQueue key={`review-${me.data.id}`}/>}
+          <BuyerCopies key={`copies-${me.data.id}`}/>
         </>}
         <GlassCard accent="magenta" glow={2} style={s.card}>
-          <Text style={s.kicker}>AUTONOME AI AGENCY & REVENUE ENGINE</Text>
-          <Text style={s.hero}>Ein buchbares KI-Marketing-Team mit nachvollziehbarer Delivery.</Text>
-          <Text style={s.copy}>Marktanalyse, CRM, Angebote, Content, Video, Reporting und Profit-Analyse laufen auf bestehenden CyberSarah-Systemen. Zahlungen, externe Veröffentlichungen und sensible Kundenaktionen bleiben geschützt.</Text>
+          <Text style={s.kicker}>MARKETING UND UMSATZ</Text>
+          <Text style={s.hero}>Vom ersten Entwurf bis zur Auslieferung</Text>
+          <Text style={s.copy}>Hier siehst du die verfügbaren Pakete und den Stand deiner Aufträge. Externe Veröffentlichungen brauchen eine Freigabe.</Text>
           <View style={s.row}>
             <StatusChip label={media.data?.video.available?"Video bereit":"Video prüfen"} accent={media.data?.video.available?"green":"amber"}/>
             <StatusChip label={isAdmin?"Admin Control":"Customer View"} accent={isAdmin?"cyan":"blue"}/>
@@ -218,6 +220,21 @@ export default function AiInfluenzaTeamScreen(){
             {priority.error?<Text style={s.error}>{priority.error.message}</Text>:null}
           </GlassCard>
 
+          <GlassCard accent="cyan" style={s.card}>
+            <Text style={s.sectionTitle}>Branchenplan für heute</Text>
+            {daily ? <>
+              <Text style={s.copy}>{daily.plan.date} · {daily.plan.product.name}</Text>
+              <Text style={s.notice}>Produktagent · {daily.local ? "Katalogeintrag vorhanden" : "Vorschlag"} · {daily.stripe}</Text>
+              <Text style={s.copy}>Reichweite · {daily.plan.metric}</Text>
+              <Text style={s.copy}>Social Media · {daily.plan.personaId} · {daily.plan.platform}</Text>
+              <Text style={s.copy}>{daily.plan.content}</Text>
+              <Text style={s.notice}>{daily.draft ? daily.draft.title + " · " +
+                (daily.draft.status==="pending"?"Freigabe offen":daily.draft.status==="approved"?"Freigegeben":"Abgelehnt") :
+                "Vorschau · kein Beitrag eingereiht"}</Text>
+              {daily.blocked && <Text style={s.error}>{daily.blocked}</Text>}
+              <GlowButton label="Branchenplan ansehen" accent="cyan" onPress={()=>void Linking.openURL(daily.plan.product.url)} />
+            </> : <Text style={s.notice}>{industry.error?"Tagesstatus nicht verfügbar":"Tagesstatus wird geladen …"}</Text>}
+          </GlassCard>
           {/* Content-Entwuerfe des Funnels: Freigabe bleibt beim Menschen. */}
           <AutonomousDraftsCard kinds={["content"]} accent="cyan" />
           <CreatorCommercialDraftsCard />

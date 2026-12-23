@@ -26,7 +26,7 @@ export function LegalFooter({ context }: { context?: string }) {
         {context ? ` · ${context}` : ""}
       </Text>
       <Text style={styles.copy}>
-        Preise pro Monat, monatlich kündbar. Zahlung über Stripe. Keine Erfolgsgarantie, keine Mindestlaufzeit.
+        Preis und Laufzeit richten sich nach dem gewählten Angebot. Keine Erfolgsgarantie.
       </Text>
     </View>
   );

@@ -1,0 +1,65 @@
+[
+  {
+    "slug": "cafe",
+    "name": "Cafés",
+    "hook": "Was fehlt neben dem ersten Kaffee?",
+    "ask": "Lass Gäste zwischen zwei Frühstücksideen wählen.",
+    "show": "Zeige den Weg des Favoriten von der Küche bis zum Tisch.",
+    "action": "Nenne die Frühstückszeiten und den Reservierungsweg.",
+    "metric": "Reservierungen"
+  },
+  {
+    "slug": "baeckerei",
+    "name": "Bäckereien",
+    "hook": "Welches Brot kommt morgen auf den Frühstückstisch?",
+    "ask": "Zeige zwei Anschnitte und frage nach der Lieblingskruste.",
+    "show": "Erkläre an einem Laib, wie die Kruste entsteht.",
+    "action": "Nenne die Abholzeit und wie Kunden vorbestellen.",
+    "metric": "Vorbestellungen"
+  },
+  {
+    "slug": "friseur",
+    "name": "Friseursalons",
+    "hook": "Wie viel Zeit bleibt morgens fürs Styling?",
+    "ask": "Frage nach fünf oder fünfzehn Minuten für die Frisur.",
+    "show": "Zeige am Übungskopf einen einfachen Stylinggriff.",
+    "action": "Erkläre, was zur Erstberatung mitgebracht werden kann.",
+    "metric": "Terminanfragen"
+  },
+  {
+    "slug": "handwerk",
+    "name": "Handwerksbetriebe",
+    "hook": "Welche Angaben braucht ein Betrieb für ein Angebot?",
+    "ask": "Zeige am eigenen Werkstück, welche Maße wichtig sind.",
+    "show": "Erkläre, wie Kunden Material und gewünschtes Ergebnis beschreiben.",
+    "action": "Verlinke die Anfrage mit einer kurzen Checkliste.",
+    "metric": "vollständige Anfragen"
+  },
+  {
+    "slug": "floristik",
+    "name": "Blumenläden",
+    "hook": "Welche Farben passen auf deinen Festtisch?",
+    "ask": "Stelle zwei saisonale Farbkombinationen zur Wahl.",
+    "show": "Zeige, wie sich lockere und kompakte Sträuße unterscheiden.",
+    "action": "Gib Bestellfrist und Abholmöglichkeiten für das Wochenende an.",
+    "metric": "Straußbestellungen"
+  },
+  {
+    "slug": "hotel",
+    "name": "Hotels und Pensionen",
+    "hook": "Was möchtest du vor der Anreise wissen?",
+    "ask": "Frage nach dem wichtigsten Detail bei der Anreise.",
+    "show": "Zeige den Weg vom nächsten Haltepunkt zum Eingang.",
+    "action": "Erkläre Check-in und Direktbuchung mit den tatsächlichen Zeiten.",
+    "metric": "Direktbuchungen"
+  },
+  {
+    "slug": "einzelhandel",
+    "name": "Lokaler Einzelhandel",
+    "hook": "Was möchtest du vor dem Kauf ausprobieren?",
+    "ask": "Vergleiche zwei Produkte für denselben Einsatzzweck.",
+    "show": "Zeige einen Unterschied mit einem einfachen Praxistest.",
+    "action": "Nenne die Zeiten für eine Beratung im Laden.",
+    "metric": "Beratungstermine"
+  }
+]
