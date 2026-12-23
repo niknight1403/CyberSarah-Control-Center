@@ -1,3 +1,5 @@
+import { randomBytes, createHmac } from "node:crypto";
+import { receive } from "../server/sprint-replies";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -5,7 +7,12 @@ import { execFileSync } from "node:child_process";
 import type Stripe from "stripe";
 import { pool } from "../server/sprint-db";
 import { plans } from "../server/sprint-plan";
-import { board, review, approveDay } from "../server/sprint-router";
+import {
+  board,
+  review,
+  approveDay,
+  permitReply,
+} from "../server/sprint-router";
 import {
   recordVisit,
   attribution,
@@ -28,6 +35,7 @@ test("isolated PostgreSQL sprint, review race, signed-event downstream ledger", 
     );
     const migrate = readFileSync("drizzle/0045_growth_sprints.sql", "utf8");
     await db.query(migrate);
+    await db.query(readFileSync("drizzle/0046_sprint_replies.sql", "utf8"));
     const seed = () =>
       execFileSync(process.execPath, [
         "--import",
@@ -107,6 +115,79 @@ test("isolated PostgreSQL sprint, review race, signed-event downstream ledger", 
       "admin",
     );
     assert.deepEqual((await board()).items[0].flags, ["sharpen_comment_cta"]);
+    await db.query(readFileSync("server/virtual/schema.sql", "utf8"));
+    const sign = randomBytes(32).toString("hex");
+    Object.assign(process.env, {
+      VC_ENABLED: "true",
+      VC_DM_SIGNING_KEY: sign,
+      VC_DM_KEY: randomBytes(32).toString("hex"),
+      VC_DM_BRIDGE: "https://bridge.invalid",
+      VC_DM_IG_ACCOUNT: "account",
+    });
+    const thread = (
+      await db.query(`with p as (insert into vc.creator_personas(slug,display_name,disclosure_mode,is_active,outbound_enabled) values('mira','Mira','synthetic_character',true,true) returning id)
+    insert into vc.conversation_threads(persona_id,external_channel,fan_handle_hash,buyer_hash,age_gate_status,risk_score,status) select id,'instagram','fan','buyer','verified_18_plus',0,'open' from p returning id`)
+    ).rows[0].id;
+    const event = {
+      platform: "ig",
+      account: "account",
+      media: "fixture-post",
+      comment: "comment",
+      thread,
+      code: "BROT1",
+      requested: true,
+      privateReplyAllowed: true,
+      issuedAt: Math.floor(Date.now() / 1000),
+    };
+    let calls = 0;
+    const send: typeof fetch = async (_, options) => {
+      calls++;
+      assert.ok(String(options?.body).includes("Montag"));
+      return Response.json({ sent: true });
+    };
+    function deliver(extra: Record<string, unknown> = {}) {
+      const raw = Buffer.from(JSON.stringify({ ...event, ...extra }));
+      return receive(
+        raw,
+        createHmac("sha256", sign).update(raw).digest("hex"),
+        send,
+      );
+    }
+    await assert.rejects(
+      receive(Buffer.from(JSON.stringify(event)), "bad", send),
+    );
+    await assert.rejects(deliver({ requested: false }));
+    await assert.rejects(deliver({ code: "BROT2" }));
+    assert.equal(await deliver(), false);
+    const card = (await board()).items[0];
+    await permitReply(
+      { post, revision: card.revision, enable: true, hash: card.reply!.hash },
+      "admin",
+    );
+    assert.equal(await deliver(), false);
+    await db.query(
+      `insert into vc.clearances select id,persona_id,external_channel,buyer_hash,fan_handle_hash,age_gate_status,repeat('a',64),repeat('b',64),repeat('c',64),now()+interval '1 hour',null from vc.conversation_threads`,
+    );
+    assert.equal(await deliver({ media: "wrong" }), false);
+    assert.equal(await deliver({ code: "MASS1" }), false);
+    assert.equal(calls, 0);
+    assert.equal(
+      (await Promise.all([deliver(), deliver()])).filter(Boolean).length,
+      1,
+    );
+    assert.equal(await deliver({ comment: "another" }), false);
+    assert.equal(calls, 1);
+    await permitReply(
+      {
+        post,
+        revision: card.revision + 1,
+        enable: false,
+        hash: card.reply!.hash,
+      },
+      "admin",
+    );
+    assert.equal((await board()).items[0].reply!.enabled, false);
+    await db.query("DROP SCHEMA vc CASCADE");
     const v = await recordVisit(p.utm);
     assert.ok(v);
     assert.equal(await recordVisit(p.utm, v), v);

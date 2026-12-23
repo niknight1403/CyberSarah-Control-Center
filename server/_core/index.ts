@@ -1,3 +1,4 @@
+import { registerReplies } from "../sprint-replies";
 import { pool as sprintPool, seed as seedSprint } from "../sprint-db";
 import { registerVirtual } from "../virtual/http";
 import { dispatchSalesMail, recordSalesMailEvent, verifySalesMailSignature } from "../sales-mail";
@@ -109,6 +110,7 @@ async function startServer() {
   app.use(compression({ threshold: 1024 }));
   app.use(createSecurityMiddleware());
   registerVirtual(app);
+  registerReplies(app);
   app.use(requestMetricsMiddleware);
 
   app.post(

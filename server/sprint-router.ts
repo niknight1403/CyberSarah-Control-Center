@@ -1,3 +1,4 @@
+import { replyInfo } from "./sprint-replies";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { router, adminProcedure, publicProcedure } from "./_core/trpc";
@@ -31,6 +32,7 @@ type Row = Metrics & {
   payments: number;
   gross: number;
   refunds: number;
+  reply_digest: string | null;
   external_post_id: string | null;
 };
 export async function board() {
@@ -62,7 +64,14 @@ from sprint_daily_items i join growth_sprints s on s.id=i.sprint_id left join at
       [campaign],
     )
   ).rows;
-  return { days, items: items.map((i) => ({ ...i, flags: decideSprint(i) })) };
+  return {
+    days,
+    items: items.map((i) => ({
+      ...i,
+      reply: replyInfo(i),
+      flags: decideSprint(i),
+    })),
+  };
 }
 const count = z.number().int().min(0).max(2147483647);
 const pct = z.number().min(0).max(100).nullable();
@@ -165,7 +174,43 @@ export async function approveDay(
     client.release();
   }
 }
+const permission = z.object({
+  post: z.string().max(100),
+  revision: count,
+  hash: z.string().length(64),
+  enable: z.boolean(),
+});
+export async function permitReply(
+  input: z.infer<typeof permission>,
+  actor: string,
+) {
+  const db = await pool();
+  const item = (
+    await db.query<Row>(
+      "select * from sprint_daily_items where post_id=$1 and revision=$2 and approval_status='published'",
+      [input.post, input.revision],
+    )
+  ).rows[0];
+  const info = item && replyInfo(item);
+  if (!info || info.hash !== input.hash || (input.enable && !info.configured))
+    throw new TRPCError({ code: "PRECONDITION_FAILED" });
+  const r = await db.query(
+    `with changed as (update sprint_daily_items set reply_digest=$3,revision=revision+1 where post_id=$1 and revision=$2 and approval_status='published' returning post_id,revision)
+ insert into sprint_reviews(post_id,revision,actor,action) select post_id,revision,$4,$5 from changed`,
+    [
+      input.post,
+      input.revision,
+      input.enable ? info.hash : null,
+      actor,
+      input.enable ? "allow_reply:" + info.hash : "stop_reply",
+    ],
+  );
+  if (!r.rowCount) throw new TRPCError({ code: "CONFLICT" });
+}
 export const sprintRouter = router({
+  permitReply: admin
+    .input(permission)
+    .mutation(({ input, ctx }) => permitReply(input, String(ctx.user.id))),
   approveDay: admin
     .input(dayRequest)
     .mutation(({ input, ctx }) => approveDay(input, String(ctx.user.id))),
