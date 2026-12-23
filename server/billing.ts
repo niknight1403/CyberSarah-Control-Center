@@ -1,3 +1,4 @@
+import { attribution, checkoutStart, sprintPayment, sprintRefunds } from "./sprint-events";
 import { recordServiceCancellation, recordServiceInvoice, recordServiceRefund, verifiedInvoiceCharge } from "./service-sales";
 import { matchesAiInfluenzaAdvertisedPrice } from "./ai-influenza-public-sales";
 import { personaCheckoutAttribution, type AiPersonaId } from "../lib/ai-persona-catalog";
@@ -585,6 +586,10 @@ export async function processStripeWebhook(
       const successful = isSuccessfulInvoicePaymentEvent(event.type);
       const charge = starterOrderId && successful && invoice.status === "paid" && invoice.amount_paid > 0 && invoice.currency === "eur"
         ? await verifiedInvoiceCharge(stripe, invoice) : undefined;
+      if (event.livemode && charge && metadata?.visit_id) {
+        await sprintPayment(invoice, charge);
+        await sprintRefunds(stripe, charge);
+      }
       // Preserve the established paths for unrelated products; Starter fulfillment
       // requires a captured, non-refunded Stripe payment.
       const previous = !successful || !starterOrderId || (charge && charge.amount_refunded === 0)
@@ -608,6 +613,7 @@ export async function processStripeWebhook(
     // Zustellung nichts doppelt bucht. Fehlgeschlagene verzoegerte Zahlungen
     // buchen bewusst nichts.
     if (isCheckoutBookingEvent(event.type)) {
+      if (event.livemode) await checkoutStart(event.data.object as Stripe.Checkout.Session);
       await bookCheckoutEvent(event);
     }
     // Rueckzahlung: gehoert das Geld zu einem Guthaben-Kauf, wird der Anteil
@@ -616,6 +622,7 @@ export async function processStripeWebhook(
     if (event.type === "charge.refunded") {
       await refundChargeCredits(event);
       await recordServiceRefund(event.data.object as Stripe.Charge);
+      if (event.livemode) await sprintRefunds(stripe, event.data.object as Stripe.Charge);
     }
     // Umsatzkritische Events verdienen einen Ops-Alert — ehrlich, ohne Panic:
     // payment_failed heißt nicht sofort Kündigung, subscription.deleted schon.
@@ -791,6 +798,7 @@ export async function createAiInfluenzaPackageCheckoutSession(
 export async function createAiInfluenzaGuestCheckoutSession(input:{
   packageId:AiInfluenzaPackageId;
   orderId:string;
+  visit?:string;
   email?:string|null;
   persona?: AiPersonaId | null;
 }){
@@ -811,6 +819,8 @@ export async function createAiInfluenzaGuestCheckoutSession(input:{
   });
   const persona = personaCheckoutAttribution(input.persona, input.packageId);
   if (persona) metadata.persona = persona;
+  const touch = input.packageId === "starter" ? await attribution(input.visit) : undefined;
+  if (touch) Object.assign(metadata, touch);
   const prefilledEmail=(input.email??"").trim().toLowerCase();
   const session=await stripe.checkout.sessions.create({
     mode:"subscription",
@@ -825,6 +835,7 @@ export async function createAiInfluenzaGuestCheckoutSession(input:{
     metadata,
   });
   if(!session.url)throw new Error("Stripe hat keine Checkout-URL zurückgegeben.");
+  if (touch) await checkoutStart(session);
   return {url:session.url,sessionId:session.id,packageId:input.packageId,orderId:input.orderId,guest:true as const};
 }
 

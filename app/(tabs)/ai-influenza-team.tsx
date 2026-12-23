@@ -1,3 +1,4 @@
+import { SprintQueue } from "@/components/SprintQueue";
 import { VirtualQueue, BuyerCopies } from "@/components/VirtualQueue";
 import {useMemo,useState} from "react";
 import {Linking,Pressable,ScrollView,StyleSheet,Text,View} from "react-native";
@@ -236,6 +237,7 @@ export default function AiInfluenzaTeamScreen(){
             </> : <Text style={s.notice}>{industry.error?"Tagesstatus nicht verfügbar":"Tagesstatus wird geladen …"}</Text>}
           </GlassCard>
           {/* Content-Entwuerfe des Funnels: Freigabe bleibt beim Menschen. */}
+          {isAdmin && <SprintQueue />}
           <AutonomousDraftsCard kinds={["content"]} accent="cyan" />
           <CreatorCommercialDraftsCard />
           <CreatorCapabilitiesCard />

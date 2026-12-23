@@ -1,3 +1,4 @@
+import { pool as sprintPool, seed as seedSprint } from "../sprint-db";
 import { registerVirtual } from "../virtual/http";
 import { dispatchSalesMail, recordSalesMailEvent, verifySalesMailSignature } from "../sales-mail";
 import { buildDbDebugHealthResponse } from "../../lib/db-debug-logic";
@@ -980,6 +981,7 @@ async function startServer() {
       void dispatchSalesMail().catch(() => console.error("[sales-mail] Warteschlange nicht verfügbar"));
     }, 60_000).unref();
     startPublishingAutopilot();
+    if (process.env.DATABASE_URL) void sprintPool().then(seedSprint).catch(() => console.warn("[Sprint] Migration oder Seed prüfen"));
     startChannelAutopilot();
     startCommerceStudioAutopilot();
     startStripeAdministratorSync();

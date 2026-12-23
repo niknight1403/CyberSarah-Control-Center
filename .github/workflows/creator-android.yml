@@ -6,6 +6,10 @@ on:
       - 'server/virtual/**'
       - 'components/VirtualQueue.tsx'
       - 'tests/virtual-creator.integration.ts'
+      - 'tests/sprint.integration.ts'
+      - 'server/sprint-*.ts'
+      - 'drizzle/0045_growth_sprints.sql'
+      - 'components/SprintQueue.tsx'
 permissions:
   contents: read
 concurrency:
@@ -34,6 +38,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: npm ci --no-audit --no-fund
+      - name: Sprint migration and idempotent seed
+        run: VC_TEST_PORT=54837 node --import tsx --test tests/sprint.integration.ts
       - name: Local PostgreSQL and creator approvals
         run: |
           npm install --prefix "$RUNNER_TEMP/creator" --no-audit --no-fund sharp@0.35.6

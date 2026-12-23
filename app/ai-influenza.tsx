@@ -1,3 +1,4 @@
+import { useSprintVisit } from "@/lib/use-sprint-visit";
 import industries from "@/lib/industry-plans.json";
 import { router } from "expo-router";
 import { AI_PERSONAS, getAiPersonaId } from "../lib/ai-persona-catalog";
@@ -71,11 +72,12 @@ export default function AiInfluenzaVerkaufsseite() {
   const packageOffset = useRef(0);
   const introOffset = useRef(0);
 
+  const getVisit = useSprintVisit();
   const startGuestCheckout = async (packageId: AiInfluenzaPackageId) => {
     if (aiInfluenzaBookingMode(packageId) !== "checkout" || guestCheckout.isPending) return;
     setCheckoutError("");
     try {
-      const result = await guestCheckout.mutateAsync({ packageId, persona: persona ?? undefined });
+      const result = await guestCheckout.mutateAsync({ packageId, persona: persona ?? undefined, visit: await getVisit() });
       if (Platform.OS === "web") {
         window.location.assign(result.url);
       } else {

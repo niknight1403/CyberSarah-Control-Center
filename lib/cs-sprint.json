@@ -1,0 +1,238 @@
+{
+  "series": [
+    {
+      "who": "Mira",
+      "slug": "baeckerei",
+      "sector": "Bäckerei",
+      "show": "Der Gegenbeweis",
+      "code": "BROT",
+      "key": "kontrast",
+      "hook": [
+        "Dieses Brot würde ich nicht posten.",
+        "Was hörst du auf diesem Foto?",
+        "Das schönste Brot im Regal hat ein Problem."
+      ],
+      "tip": "Zeig den Anschnitt und nenne die echte Abholzeit.",
+      "reply": "Erst das Knacken, dann die Krume, am Ende die Abholzeit. Welches Brot ist bei euch als Erstes weg?",
+      "dm": "Montag fragst du „Kruste oder Krume?“. Mittwoch zeigst du den Anschnitt mit Originalton. Freitag nennst du die echte Bestellfrist und den Abholweg. Welches Brot willst du zeigen?",
+      "beats": [
+        [
+          "0–2",
+          "Dieses Brot würde ich nicht posten.",
+          "Makro auf einen perfekt ausgeleuchteten Laib. Rotes X und ein trockenes Klack.",
+          "Nicht so."
+        ],
+        [
+          "3–7",
+          "Jedenfalls nicht als Foto. Mach kurz die Augen zu.",
+          "Schwarzblende für eine halbe Sekunde. Kruste direkt am Mikrofon brechen. Musik aus.",
+          "Ton an · KRACK"
+        ],
+        [
+          "8–15",
+          "Na, welches Brot würdest du jetzt lieber probieren? Hier ist zweimal derselbe Laib.",
+          "Standbild links, frischer Anschnitt rechts. Zwei Finger zeigen auf denselben Laib.",
+          "A FOTO   B ANSCHNITT"
+        ],
+        [
+          "16–25",
+          "Wenn du eine Bäckerei führst, filme morgen drei Dinge. Die Kruste beim Brechen. Die Krume aus der Nähe. Und die Tüte, die über den Tresen geht.",
+          "Drei Nahaufnahmen im Takt. Keine Kundengesichter. Zahlen eins bis drei nacheinander.",
+          "Kruste · Krume · Abholung"
+        ],
+        [
+          "26–33",
+          "In die letzte Szene gehört die Antwort auf eine Frage. Bis wann kann ich mein Brot vorbestellen?",
+          "CyberSarah hält eine handgeschriebene Karte hoch. Keine erfundene Uhrzeit.",
+          "Bis wann vorbestellen?"
+        ],
+        [
+          "34–40",
+          "Kommentiere BROT1 und deine Sorte. Ich gebe dir drei Ideen für die nächste Backwoche.",
+          "Mira zeigt den Anschnitt. Zwei Sekunden auf dem Code bleiben, dann zurück zum Laib.",
+          "BROT1 + Sorte"
+        ]
+      ]
+    },
+    {
+      "who": "Jules",
+      "slug": "friseur",
+      "sector": "Friseursalon",
+      "show": "Das fehlende Bild",
+      "code": "SCHNITT",
+      "key": "luecke",
+      "hook": [
+        "Diesem Vorher-Nachher fehlt ein Bild.",
+        "Was passiert morgen früh mit diesem Schnitt?",
+        "Ein Foto fehlt, bevor ich buche."
+      ],
+      "tip": "Zeige am Übungskopf genau den Handgriff für zu Hause.",
+      "reply": "Das dritte Bild zeigt das Styling zu Hause. Womit kämpfen eure Gäste öfter, mit dem Pony oder mit dem Wirbel?",
+      "dm": "Montag fragst du nach der Zeit fürs Styling. Mittwoch zeigst du am Übungskopf einen Handgriff. Freitag erklärst du, was jemand zur Schnittberatung mitbringen kann. Welcher Schnitt soll im Mittelpunkt stehen?",
+      "beats": [
+        [
+          "0–2",
+          "Diesem Vorher-Nachher fehlt ein Bild.",
+          "Zwei Polaroids am Übungskopf. Eine leere dritte Karte fällt ins Bild. Kameraklick.",
+          "VORHER · NACHHER · ?"
+        ],
+        [
+          "3–8",
+          "Der Schnitt sieht direkt nach dem Föhnen toll aus. Aber ich stehe morgen allein im Bad.",
+          "Schnitt vom Salonlicht zum Badezimmerspiegel. Weckerton.",
+          "Morgen, 7:10 Uhr"
+        ],
+        [
+          "9–15",
+          "Jetzt kommt Bild drei. Was davon kriege ich in fünf Minuten selbst hin?",
+          "Karte umdrehen. Bürste und Föhn im Spiegel, daneben ein Timer.",
+          "Bild 3 · Alltag"
+        ],
+        [
+          "16–25",
+          "Wenn du einen Salon hast, zeig am Übungskopf genau einen Handgriff. Zum Beispiel, in welche Richtung du den Pony über die Bürste legst.",
+          "Detail von oben. Bewegung erst normal, dann langsam mit Richtungspfeil.",
+          "Ein Griff. Zwei Perspektiven."
+        ],
+        [
+          "26–33",
+          "Und dann fragst du vor der Beratung einfach mal, wie viel Zeit morgens wirklich bleibt.",
+          "CyberSarah hält zwei Karten ins Bild. Leises Ticken.",
+          "5 oder 15 Minuten?"
+        ],
+        [
+          "34–41",
+          "Schreib SCHNITT1 und deinen häufigsten Kundenwunsch. Ich gebe dir den Wochenplan für deinen Salon.",
+          "Jules ergänzt die dritte Karte. Zweimal auf die leere Kommentarzeile deuten.",
+          "SCHNITT1 + Wunsch"
+        ]
+      ]
+    },
+    {
+      "who": "Nika",
+      "slug": "handwerk",
+      "sector": "Handwerk",
+      "show": "Die bessere Anfrage",
+      "code": "MASS",
+      "key": "checkliste",
+      "hook": [
+        "Was kostet so ein Regal?",
+        "Bei dieser Anfrage fehlen drei Dinge.",
+        "Ein Foto vom Regal reicht noch nicht."
+      ],
+      "tip": "Frage nach Maßen, Material und einem Foto vom Einbauort.",
+      "reply": "Für die erste Einschätzung helfen Maße, Material und Einbauort. Welches Gewerk machst du? Bitte keine Adressen oder Kundenbilder posten.",
+      "dm": "Montag zeigst du das Ausmessen. Mittwoch vergleichst du zwei Materialien. Freitag veröffentlichst du die Anfragevorlage „Maße, Wunschmaterial, Einbausituation“. Welches Gewerk soll ich berücksichtigen?",
+      "beats": [
+        [
+          "0–2",
+          "Was kostet so ein Regal?",
+          "Einblendung einer fiktiven Nachricht und eines Regals. Benachrichtigungston.",
+          "Beispiel · Was kostet das?"
+        ],
+        [
+          "3–8",
+          "Wenn du im Handwerk arbeitest, kennst du die Rückfrage. Wie groß soll es denn werden?",
+          "CyberSarah klappt den Zollstock auf. Harter Schnitt auf die Wand.",
+          "1 · Maße"
+        ],
+        [
+          "9–15",
+          "Gleiche Breite, anderer Aufwand. Soll es beschichtete Platte sein oder massive Eiche?",
+          "Zwei echte Materialmuster vor die Kamera schieben. Holzton beim Ablegen.",
+          "2 · Material"
+        ],
+        [
+          "16–22",
+          "Und jetzt schau in diese Ecke. Genau da verläuft ein Rohr.",
+          "Kamera fährt zur Seite. Rohr mit Kreis markieren.",
+          "3 · Einbauort"
+        ],
+        [
+          "23–32",
+          "Mach daraus einen Beitrag für deine Kunden. Bitte bei der ersten Anfrage um Maße, Wunschmaterial und ein Foto vom Einbauort ohne private Details.",
+          "Drei Karten übereinander. Nur eigene Werkstatt, keine echten Kundendaten.",
+          "Maße + Material + Einbauort"
+        ],
+        [
+          "33–40",
+          "Schreib MASS1 und dein Gewerk. Ich gebe dir die Vorlage zum Kopieren.",
+          "Nika schließt den Zollstock. Checkliste und Code bleiben zwei Sekunden stehen.",
+          "MASS1 + Gewerk"
+        ]
+      ]
+    }
+  ],
+  "days": [
+    [
+      "Zuordnung sichern",
+      "Metricool-Marke, Netzwerk und Kanal-ID gegen das echte Profil abgleichen. Je Kanal die letzten zehn vergleichbaren Clips erfassen. Ohne passende Historie ab heute messen.",
+      "Falsche oder fehlende Verbindung als offen markieren."
+    ],
+    [
+      "Messkette prüfen",
+      "27 eindeutige IDs und Links prüfen. Mobil den Weg bis vor den Kaufbutton öffnen. Metadaten, Deduplizierung und Erstattungen offline mit Beispieldaten prüfen.",
+      "Keine Live-Testzahlung. Fehlende Stripe-Verknüpfung offen lassen."
+    ],
+    [
+      "Bäckerei · A",
+      "BROT1. Geräusch gegen Standbild. Nach Freigabe auf drei Plattformen mit getrennten IDs testen.",
+      "Nach 24 h Wiedergabezeit und Kommentare mit Sorte sichern."
+    ],
+    [
+      "Salon · A",
+      "SCHNITT1. Dritte Karte erst nach der Frage zeigen. Kein echtes Kundenmaterial.",
+      "Anteil bei Sekunde 15 und genannte Wünsche festhalten."
+    ],
+    [
+      "Handwerk · A",
+      "MASS1. Das Rohr erst nach den Materialmustern enthüllen.",
+      "Kommentare mit Gewerk und qualifizierte Seitenbesuche prüfen."
+    ],
+    [
+      "Erste Diagnose",
+      "Pro Plattform die ersten 24 Stunden der drei Folgen vergleichen. Antworten nach konkreten Fragen, Preisfragen und reinen Codes zählen.",
+      "Keine Kanäle addieren. Feiertage markieren."
+    ],
+    [
+      "Bäckerei · B",
+      "BROT2. Nur den Einstieg und den Erkennungscode ändern. Uhrzeit und restliche Fassung beibehalten.",
+      "A und B im gleichen Zeitfenster vergleichen."
+    ],
+    [
+      "Salon · B",
+      "SCHNITT2. Frage nach dem nächsten Morgen vor die dritte Karte setzen.",
+      "Absprünge vor der Auflösung prüfen."
+    ],
+    [
+      "Handwerk · B",
+      "MASS2. Mit der Zahl der fehlenden Angaben beginnen. Silvester separat kennzeichnen.",
+      "Bei ungewöhnlicher Verteilung später wiederholen."
+    ],
+    [
+      "Bäckerei · C",
+      "BROT3. Dritte Einstiegsvariante. Neujahr dokumentieren.",
+      "Klicks und Kommentare je 1.000 Aufrufe prüfen."
+    ],
+    [
+      "Salon · C",
+      "SCHNITT3. Persönliche Buchungsfrage öffnen. Kein neues Angebot einführen.",
+      "Anfragen und besuchte Paketlinks getrennt erfassen."
+    ],
+    [
+      "Handwerk · C",
+      "MASS3. Mit dem unvollständigen Foto beginnen. Ende und Angebot unverändert lassen.",
+      "Wiedergabezeit, Gewerke und Klicks vergleichen."
+    ],
+    [
+      "Kaufweg prüfen",
+      "Mobil Paketpreis, Leistungsumfang, Monatsintervall, Kündigung und Rückkehr nach Abbruch kontrollieren. Stripe-Zahlen mit internen initialisierten und erstellten Sessions abgleichen.",
+      "Keine unaufgeforderte Kontaktaufnahme. Keine erneute Zahlung anstoßen."
+    ],
+    [
+      "Auswerten",
+      "24-Stunden-Werte je Plattform vergleichen. Bei unklarer Datenlage noch eine vergleichbare Woche messen. Das stärkste Muster für zwei weitere Branchen vorbereiten.",
+      "Kaufkohorten bis sieben Tage nach letztem erfassten Besuch nachziehen."
+    ]
+  ]
+}
