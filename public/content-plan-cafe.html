@@ -25,6 +25,7 @@
     .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:1.25rem}
     article{border:1px solid #39556b;border-radius:1rem;background:#111b26;padding:1.5rem;display:flex;flex-direction:column;justify-content:space-between}
     h2{line-height:1.2;font-size:1.5rem} p{color:#c6d6e5} a{color:#8bf0ff}
+    details{margin:1.75rem 0;border-block:1px solid #39556b} summary{padding:1rem 0;color:#8bf0ff;font-weight:700;cursor:pointer}
     .button{display:inline-flex;align-items:center;min-height:44px;padding:.5rem .85rem;border:1px solid #6bddff;border-radius:.5rem;font-weight:700;align-self:flex-start;margin-top:1rem}
     a:focus-visible{outline:3px solid #fff;outline-offset:4px} footer nav{display:flex;flex-wrap:wrap;gap:1rem}
   </style>
@@ -32,7 +33,7 @@
 <body>
   <main>
     <header>
-      <a href="/angebote">CyberSarah · Angebote</a>
+      <a href="/ai-influenza">CyberSarah · Angebote</a>
       <h1>Eine Woche Instagram für dein Café</h1>
       <p>Drei Beiträge für eine Woche, in der du ein neues Frühstück vorstellst. Passe die Beispieltexte an deine Karte und deine Öffnungszeiten an.</p>
     </header>
@@ -47,9 +48,20 @@
         <p>„Wer sitzt Sonntag auf dem Stuhl gegenüber? Schick deinem Frühstücksdate dieses Bild und reserviert über den Link im Profil.“</p>
         <p>Fotografiere einen Tisch für zwei am Fenster. Prüfe vorab den Reservierungslink.</p></article>
     </section>
+    <details>
+      <summary>Wie passt der Plan zu meinen Gästen?</summary>
+      <p><strong>Pendler</strong> sehen im Reel die Zeit von der Bestellung bis zum Mitnehmen. Nenne eure tatsächliche Öffnungszeit.</p>
+      <p><strong>Familien</strong> können in der Story zwischen zwei Frühstücksideen abstimmen. Zeige am Freitag, wie sie einen Tisch reservieren.</p>
+      <p><strong>Stammgäste</strong> entscheiden mit, welches Gericht wieder auf die Karte kommt. Teile das Ergebnis am Mittwoch.</p>
+    </details>
     <h2>Was hat die Woche gebracht?</h2>
     <p>Vergleiche die Story-Stimmen, geteilten Beiträge und bestätigten Reservierungen mit der Vorwoche. Frag bei der Reservierung, wie Gäste auf das Frühstück aufmerksam wurden.</p>
-    <a class="button" href="/ai-influenza">Content-Pakete und Preise ansehen</a>
+    <section aria-labelledby="next">
+      <h2 id="next">Soll aus der Woche ein Monatsplan werden?</h2>
+      <p>Mit Starter erhältst du jeden Monat zwölf Beiträge, vier KI-Bilder und einen Content-Plan für 299 € inklusive Umsatzsteuer. Du kannst monatlich kündigen.</p>
+      <a class="button" href="/ai-influenza?topic=cafe&amp;interest=starter">Starter für mein Café ansehen</a>
+      <p><a href="/ai-influenza">Alle Content-Pakete und Preise vergleichen</a></p>
+    </section>
   </main>
   <footer>
     <nav aria-label="Rechtliches und Konto">

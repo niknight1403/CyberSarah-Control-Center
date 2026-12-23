@@ -126,13 +126,31 @@ export async function settle(db: DB, e: Payment) {
     );
 }
 
-const gateQuery = `SELECT o.*,p.display_name,p.is_active,p.digital_delivery_enabled,p.custom_requests_enabled,
+const gateQuery = `SELECT o.*,f.title,p.display_name,p.is_active,p.digital_delivery_enabled,p.custom_requests_enabled,
  t.status,t.age_gate_status,t.risk_score,f.offer_type,f.is_active AS offer_active,f.compliance_approved
  FROM fulfillment_orders o JOIN cleared_threads t ON t.id=o.thread_id AND t.buyer_hash=o.buyer_hash
  JOIN digital_offers f ON f.id=o.offer_id AND f.persona_id=t.persona_id JOIN creator_personas p ON p.id=t.persona_id
  JOIN checkout_bindings cb ON cb.provider=o.provider AND cb.reference=o.reference AND cb.thread_id=t.id AND cb.offer_id=f.id
  JOIN provider_products m ON m.provider=o.provider AND m.product_code=cb.product_code AND m.offer_id=f.id
  AND m.valid_until>now() AND m.price_cents=f.price_cents AND m.currency=f.currency`;
+
+/** Apply the same live policy as claim() before exposing any title. */
+export async function availableCopies(db: DB, user: string) {
+  const result = await db.query(
+    `SELECT g.*,a.approval_status,a.age_rating,a.reviewed_at AS asset_reviewed_at
+     FROM (${gateQuery} WHERE o.buyer_hash=$1 AND o.delivery_status='delivered') g
+     JOIN asset_deliveries d ON d.order_id=g.id AND d.buyer_hash=g.buyer_hash
+       AND d.status='ready' AND d.asset_id=g.asset_ref
+     JOIN digital_assets a ON a.id=d.asset_id AND a.offer_id=g.offer_id
+     WHERE NOT EXISTS (SELECT 1 FROM delivery_access_tokens WHERE delivery_id=d.id)
+     ORDER BY d.created_at DESC`,
+    [pseudonym("buyer", user)],
+  );
+  return result.rows
+    .filter((g) => canDeliver(g, { ...g, reviewed_at: g.asset_reviewed_at }, !!g.reviewed_at))
+    .map(({ id, title }) => ({ id: String(id), title: String(title) }));
+}
+
 export async function generateForOrder(
   db: DB,
   id: string,

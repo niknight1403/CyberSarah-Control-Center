@@ -19,7 +19,7 @@ import {
   type AiInfluenzaContactBasis,
   type AiInfluenzaLeadSignals,
 } from "./ai-influenza-lead-logic";
-import { AI_INFLUENZA_PACKAGES, type AiInfluenzaPackageId } from "./ai-influenza-team-logic";
+import { AI_INFLUENZA_PACKAGES, AI_INFLUENZA_PACKAGE_IDS, aiInfluenzaBookingMode, type AiInfluenzaPackageId } from "./ai-influenza-team-logic";
 
 /** Oeffentliche Herkunftsangabe: die eigene Verkaufsseite, keine Fremdquelle. */
 /** Weiterverwendet aus der Lead-Pipeline: ein Knoten je Unternehmensdomain. */
@@ -29,6 +29,16 @@ export const AI_INFLUENZA_INTRO_SOURCE_URL = "https://cybersarah-control-center-
 
 export const AI_INFLUENZA_INTRO_PACKAGE_CHOICES = ["starter", "growth", "business", "elite", "unsure"] as const;
 export type AiInfluenzaIntroPackageChoice = (typeof AI_INFLUENZA_INTRO_PACKAGE_CHOICES)[number];
+
+// Preserve historical package codes in the API, but only offer current plans in the UI.
+export const PUBLIC_PACKAGES = AI_INFLUENZA_PACKAGE_IDS.filter(
+  (id) => aiInfluenzaBookingMode(id) !== "unavailable",
+);
+export const PUBLIC_INTERESTS = [...PUBLIC_PACKAGES, "unsure"] as const;
+
+export function initialInterest(value: unknown): AiInfluenzaIntroPackageChoice {
+  return PUBLIC_PACKAGES.find((id) => id === value) ?? "unsure";
+}
 
 export const AI_INFLUENZA_INTRO_WINDOWS = ["diese-woche", "naechste-woche", "flexibel"] as const;
 export type AiInfluenzaIntroWindow = (typeof AI_INFLUENZA_INTRO_WINDOWS)[number];
@@ -44,13 +54,13 @@ export const AI_INFLUENZA_INTRO_LIMITS = {
 
 export const AI_INFLUENZA_INTRO_WINDOW_LABELS: Record<AiInfluenzaIntroWindow, string> = {
   "diese-woche": "Diese Woche",
-  "naechste-woche": "Naechste Woche",
+  "naechste-woche": "Nächste Woche",
   flexibel: "Flexibel",
 };
 
 export const AI_INFLUENZA_INTRO_PACKAGE_LABELS: Record<AiInfluenzaIntroPackageChoice, string> = {
   starter: "Starter",
-  growth: "Growth",
+  growth: "Growth-Pilot",
   business: "Business",
   elite: "Elite",
   unsure: "Noch unklar",
@@ -83,6 +93,10 @@ export type AiInfluenzaIntroParseResult =
   | { ok: false; spam: boolean; errors: string[] };
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
+export function validIntroEmail(value: string) {
+  const email = value.trim();
+  return email.length <= AI_INFLUENZA_INTRO_LIMITS.email.max && EMAIL_PATTERN.test(email);
+}
 const HOST_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i;
 
 function text(value: unknown): string {
@@ -186,7 +200,7 @@ export function parseAiInfluenzaIntroRequest(raw: unknown): AiInfluenzaIntroPars
   if (name.length < AI_INFLUENZA_INTRO_LIMITS.name.min || name.length > AI_INFLUENZA_INTRO_LIMITS.name.max) {
     errors.push(`Name muss zwischen ${AI_INFLUENZA_INTRO_LIMITS.name.min} und ${AI_INFLUENZA_INTRO_LIMITS.name.max} Zeichen lang sein.`);
   }
-  if (email.length > AI_INFLUENZA_INTRO_LIMITS.email.max || !EMAIL_PATTERN.test(email)) {
+  if (!validIntroEmail(email)) {
     errors.push("Gueltige E-Mail-Adresse erforderlich.");
   }
   if (company.length > AI_INFLUENZA_INTRO_LIMITS.company.max) {

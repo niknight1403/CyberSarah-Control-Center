@@ -246,25 +246,16 @@ jobs:
             >> "CyberSarah-ControlCenter-v${VERSION}-SHA256SUMS.txt"
           sha256sum --check "CyberSarah-ControlCenter-v${VERSION}-SHA256SUMS.txt"
           TAG="v${VERSION}-apk"
-          NOTES="Automatisierter Capacitor-Build aus Commit ${GITHUB_SHA::7}.
-          Zwei Varianten aus einem Codestand (Sprint 107-Erweiterung):
-          - v${VERSION}-dev.apk — ENTWICKLUNG: Debug-Build mit allen
-            Entwicklungsanzeigen (Service-Diagnose, Entwicklungs-Guidance,
-            Theme-Lab).
-          - v${VERSION}-admin.apk — ADMIN: Release-signiert, voller
-            Funktionsumfang ohne Entwicklungsanzeigen (bessere Bedienung
-            und Optik). Empfohlene APK fuer die taegliche Nutzung.
-          Separates Web-ZIP: statischer App-Export; benötigt das bestehende Backend.
-          Android-Paket: com.cybersarah.controlcenter.
-          Installation (APK): Unbekannte Quellen erlauben und die APK oeffnen.
-          Release-Manifest: verifizierte APK-Zertifikatsfingerprints, SHA-256 der\n          drei Android-Binärartefakte, unveränderte Git-Revision und Actions-Run-ID.\n          Play-Store-Upload: das signierte AAB (jarsigner-verifiziert, Admin-
-          Variante) direkt in der Play Console hochladen — siehe
-          docs/PLAY_STORE_SUBMISSION_GUIDE.md und docs/APK_VARIANTEN.md."
+          NOTES="Die signierte Admin-APK ist für die tägliche Nutzung vorgesehen.
+          Die Entwicklungs-APK enthält zusätzliche Diagnoseansichten.
+          Zum Release gehören auch das signierte Android App Bundle, der Webexport, das Manifest und die SHA-256-Prüfsummen.
+          Gebaut aus Commit ${GITHUB_SHA}."
           RELEASE_FILES="CyberSarah-ControlCenter-v${VERSION}-dev.apk CyberSarah-ControlCenter-v${VERSION}-admin.apk CyberSarah-ControlCenter-v${VERSION}-release.aab CyberSarah-ControlCenter-v${VERSION}-manifest.json CyberSarah-ControlCenter-v${VERSION}-SHA256SUMS.txt ${WEB_ZIP}"
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" $RELEASE_FILES --clobber
-          else
-            gh release create "$TAG" $RELEASE_FILES \
-              --title "CyberSarah Control Center v${VERSION} (Entwicklungs-APK + Admin-APK + Play-Store-AAB)" \
-              --notes "$NOTES"
-          fi
+          gh release create "$TAG" $RELEASE_FILES \
+            --target "$GITHUB_SHA" --latest \
+            --title "CyberSarah Control Center v${VERSION}" \
+            --notes "$NOTES"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          gh release download "$TAG" -D "$RUNNER_TEMP/published"
+          cmp "CyberSarah-ControlCenter-v${VERSION}-SHA256SUMS.txt" "$RUNNER_TEMP/published/CyberSarah-ControlCenter-v${VERSION}-SHA256SUMS.txt"
+          (cd "$RUNNER_TEMP/published" && sha256sum --check "CyberSarah-ControlCenter-v${VERSION}-SHA256SUMS.txt")

@@ -76,20 +76,20 @@ export default function AiInfluenzaTeamScreen(){
       <View style={s.topBar}>
         <NavDrawerButton {...nav.hamburgerProps} tint={glassPalette.magenta}/>
         <View style={{flex:1}}>
-          <Text style={s.eyebrow}>CYBERSARAH · PHASE 7</Text>
+          <Text style={s.eyebrow}>CYBERSARAH · STUDIO</Text>
           <Text style={s.title}>AI Influenza Team</Text>
         </View>
-        <StatusChip label="Assisted" accent="magenta" live/>
+        <StatusChip label="Mit Freigabe" accent="magenta"/>
       </View>
       <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
         {process.env.EXPO_PUBLIC_VC_ENABLED==="true" && me.data && <>
-          {isAdmin && <VirtualQueue/>}
-          <BuyerCopies/>
+          {isAdmin && <VirtualQueue key={`review-${me.data.id}`}/>}
+          <BuyerCopies key={`copies-${me.data.id}`}/>
         </>}
         <GlassCard accent="magenta" glow={2} style={s.card}>
-          <Text style={s.kicker}>AUTONOME AI AGENCY & REVENUE ENGINE</Text>
-          <Text style={s.hero}>Ein buchbares KI-Marketing-Team mit nachvollziehbarer Delivery.</Text>
-          <Text style={s.copy}>Marktanalyse, CRM, Angebote, Content, Video, Reporting und Profit-Analyse laufen auf bestehenden CyberSarah-Systemen. Zahlungen, externe Veröffentlichungen und sensible Kundenaktionen bleiben geschützt.</Text>
+          <Text style={s.kicker}>MARKETING UND UMSATZ</Text>
+          <Text style={s.hero}>Vom ersten Entwurf bis zur Auslieferung</Text>
+          <Text style={s.copy}>Hier siehst du die verfügbaren Pakete und den Stand deiner Aufträge. Externe Veröffentlichungen brauchen eine Freigabe.</Text>
           <View style={s.row}>
             <StatusChip label={media.data?.video.available?"Video bereit":"Video prüfen"} accent={media.data?.video.available?"green":"amber"}/>
             <StatusChip label={isAdmin?"Admin Control":"Customer View"} accent={isAdmin?"cyan":"blue"}/>

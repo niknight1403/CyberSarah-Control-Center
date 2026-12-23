@@ -6,6 +6,7 @@ import {
   audit,
   limit,
   claim,
+  availableCopies,
   generateForOrder,
   revokeByOrder,
 } from "./service";
@@ -94,11 +95,13 @@ export const virtualRouter = router({
       ).rows,
       personas: (
         await db.query(`SELECT p.id,p.display_name,p.disclosure_mode,p.is_active,p.outbound_enabled,p.digital_delivery_enabled,p.custom_requests_enabled,
-    count(t.id) FILTER(WHERE age_gate_status='unverified') AS unverified,count(t.id) AS total FROM creator_personas p
-    LEFT JOIN conversation_threads t ON t.persona_id=p.id GROUP BY p.id ORDER BY p.display_name`)
+    count(t.id) FILTER(WHERE c.id IS NULL) AS unverified,count(t.id) AS total FROM creator_personas p
+    LEFT JOIN conversation_threads t ON t.persona_id=p.id
+    LEFT JOIN cleared_threads c ON c.id=t.id GROUP BY p.id ORDER BY p.display_name`)
       ).rows,
       drafts: (
-        await db.query(`SELECT d.id,d.thread_id,d.proposed_body,d.approval_status,d.suggested_offer_code,p.display_name,p.disclosure_mode,t.external_channel,t.age_gate_status
+        await db.query(`SELECT d.id,d.thread_id,d.proposed_body,d.approval_status,d.suggested_offer_code,p.display_name,p.disclosure_mode,t.external_channel,t.age_gate_status,
+    (p.is_active AND p.outbound_enabled AND t.status='open' AND t.risk_score<50) AS can_send
     FROM draft_messages d JOIN cleared_threads t ON t.id=d.thread_id JOIN creator_personas p ON p.id=t.persona_id
     WHERE d.approval_status IN ('pending_review','approved') ORDER BY d.created_at`)
       ).rows.map((d) => ({
@@ -111,8 +114,8 @@ export const virtualRouter = router({
     JOIN digital_offers f ON f.id=a.offer_id JOIN creator_personas p ON p.id=a.persona_id WHERE a.approval_status='pending_review'`)
       ).rows,
       orders: (
-        await db.query(`SELECT o.id,o.order_type,o.delivery_status,f.title,t.age_gate_status,a.id AS asset,a.version FROM fulfillment_orders o
-    JOIN digital_offers f ON f.id=o.offer_id JOIN conversation_threads t ON t.id=o.thread_id LEFT JOIN digital_assets a ON a.offer_id=f.id
+        await db.query(`SELECT o.id,o.order_type,o.delivery_status,f.title,coalesce(c.age_gate_status,'unverified') AS age_gate_status,a.id AS asset,a.version FROM fulfillment_orders o
+    JOIN digital_offers f ON f.id=o.offer_id LEFT JOIN cleared_threads c ON c.id=o.thread_id AND c.buyer_hash=o.buyer_hash LEFT JOIN digital_assets a ON a.offer_id=f.id
     AND a.approval_status='approved' AND (a.custom_order=o.id OR (a.custom_order IS NULL AND o.order_type='digital_pack'))
     WHERE o.delivery_status IN ('manual_review','queued')`)
       ).rows,
@@ -413,18 +416,7 @@ export const virtualRouter = router({
       ),
     ),
     mine: enabled.query(({ ctx }) =>
-      tx(
-        async (db) =>
-          (
-            await db.query(
-              `SELECT o.id,f.title FROM fulfillment_orders o
-   JOIN digital_offers f ON f.id=o.offer_id JOIN asset_deliveries d ON d.order_id=o.id
-   WHERE o.buyer_hash=$1 AND o.delivery_status='delivered' AND d.status='ready'
-   AND NOT EXISTS(SELECT 1 FROM delivery_access_tokens WHERE delivery_id=d.id)`,
-              [pseudonym("buyer", String(ctx.user.id))],
-            )
-          ).rows,
-      ),
+      tx((db) => availableCopies(db, String(ctx.user.id))),
     ),
     claim: enabled
       .input(byId)
