@@ -96,7 +96,12 @@ export function SprintQueue() {
       await q.refetch();
     },
   });
-  const busy = action.isPending || batch.isPending;
+  const permission = api.permitReply.useMutation({
+    onSuccess: async () => {
+      await q.refetch();
+    },
+  });
+  const busy = permission.isPending || action.isPending || batch.isPending;
   const [index, select] = useState<number>();
   const [open, expand] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -189,7 +194,7 @@ export function SprintQueue() {
       <Text style={s.dim}>
         Nur interner Plan · Kein Versand oder automatischer Post
       </Text>
-      {(action.error || batch.error) && (
+      {(permission.error || action.error || batch.error) && (
         <Text style={s.flag}>
           Änderung fehlgeschlagen. Daten aktualisieren und Status prüfen.
         </Text>
@@ -262,6 +267,39 @@ export function SprintQueue() {
                 {x.approval_status} · {x.visits} Besuche · {x.starts} Starts ·{" "}
                 {x.payments} bezahlt
               </Text>
+              {x.reply && (
+                <View style={s.box}>
+                  <Text style={s.dim}>
+                    Private Erstantwort ·{" "}
+                    {x.reply.enabled
+                      ? "Freigegeben, Kanalprüfung vor Versand"
+                      : !x.reply.configured
+                        ? "Anbieterzugang fehlt"
+                        : "Gesperrt"}
+                  </Text>
+                  <Text style={s.copy}>{x.reply.body}</Text>
+                  {x.approval_status === "published" && (
+                    <Button
+                      disabled={
+                        busy || (!x.reply.configured && !x.reply_digest)
+                      }
+                      label={
+                        x.reply_digest
+                          ? "Automatische Antwort sperren"
+                          : "Diese Antwort freigeben"
+                      }
+                      run={() =>
+                        permission.mutate({
+                          post: id,
+                          revision: x.revision,
+                          hash: x.reply!.hash,
+                          enable: !x.reply_digest,
+                        })
+                      }
+                    />
+                  )}
+                </View>
+              )}
               {x.flags.map((f) => (
                 <Text key={f} style={s.flag}>
                   {advice[f]}
