@@ -90,6 +90,13 @@ export function SprintQueue() {
       await q.refetch();
     },
   });
+  const batch = api.approveDay.useMutation({
+    onSuccess: async () => {
+      action.reset();
+      await q.refetch();
+    },
+  });
+  const busy = action.isPending || batch.isPending;
   const [index, select] = useState<number>();
   const [open, expand] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -114,6 +121,11 @@ export function SprintQueue() {
   const { items, days } = q.data;
   const pos = index ?? days.findIndex((d) => d.today);
   const day = days[pos < 0 ? (days[0].past ? days.length - 1 : 0) : pos];
+  const pending = items.filter(
+    (x) =>
+      x.day_number === day.day_number &&
+      ["pending_approval", "needs_edit"].includes(x.approval_status),
+  );
   const sum = (
     k:
       | "starts"
@@ -177,10 +189,25 @@ export function SprintQueue() {
       <Text style={s.dim}>
         Nur interner Plan · Kein Versand oder automatischer Post
       </Text>
-      {action.error && (
+      {(action.error || batch.error) && (
         <Text style={s.flag}>
           Änderung fehlgeschlagen. Daten aktualisieren und Status prüfen.
         </Text>
+      )}
+      {pending.length === 3 && day.status === "active" && !day.past && (
+        <Button
+          label="Alle 3 Beiträge intern freigeben"
+          disabled={busy}
+          run={() =>
+            batch.mutate({
+              day: day.day_number,
+              entries: pending.map((x) => ({
+                post: x.post_id,
+                revision: x.revision,
+              })),
+            })
+          }
+        />
       )}
       {items
         .filter((x) => x.day_number === day.day_number)
@@ -282,9 +309,7 @@ export function SprintQueue() {
                         {field("external", "Veröffentlichte Plattform-ID")}
                         <Button
                           label="Veröffentlichung bestätigen"
-                          disabled={
-                            !fields[id + "external"] || action.isPending
-                          }
+                          disabled={!fields[id + "external"] || busy}
                           run={() =>
                             run({
                               type: "published",
@@ -307,11 +332,7 @@ export function SprintQueue() {
                       {field("r15", "15 s in % (optional)")}
                       <Button
                         label="Plattformwerte übernehmen"
-                        disabled={
-                          action.isPending ||
-                          num("v") == null ||
-                          num("c") == null
-                        }
+                        disabled={busy || num("v") == null || num("c") == null}
                         run={() =>
                           run({
                             type: "metrics",
@@ -331,17 +352,17 @@ export function SprintQueue() {
                   <Button
                     label="Freigeben & Einplanen"
                     primary
-                    disabled={day.past || action.isPending}
+                    disabled={day.past || busy}
                     run={() => run({ type: "approve" })}
                   />
                   <Button
                     label="Bearbeiten / Regenerieren"
-                    disabled={action.isPending}
+                    disabled={busy}
                     run={() => run({ type: "regenerate" })}
                   />
                   <Button
                     label="Ablehnen"
-                    disabled={action.isPending}
+                    disabled={busy}
                     run={() => run({ type: "reject" })}
                   />
                 </>

@@ -72,9 +72,11 @@ export default function AiInfluenzaVerkaufsseite() {
   const packageOffset = useRef(0);
   const introOffset = useRef(0);
 
+  const starting = useRef(false);
   const getVisit = useSprintVisit();
   const startGuestCheckout = async (packageId: AiInfluenzaPackageId) => {
-    if (aiInfluenzaBookingMode(packageId) !== "checkout" || guestCheckout.isPending) return;
+    if (aiInfluenzaBookingMode(packageId) !== "checkout" || guestCheckout.isPending || starting.current) return;
+    starting.current = true;
     setCheckoutError("");
     try {
       const result = await guestCheckout.mutateAsync({ packageId, persona: persona ?? undefined, visit: await getVisit() });
@@ -87,6 +89,8 @@ export default function AiInfluenzaVerkaufsseite() {
       setCheckoutError(
         "Stripe konnte nicht geöffnet werden. Versuche es erneut oder frage ein Gespräch an.",
       );
+    } finally {
+      starting.current = false;
     }
   };
   const [checkoutError, setCheckoutError] = useState("");

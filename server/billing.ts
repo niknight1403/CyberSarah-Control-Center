@@ -1,4 +1,4 @@
-import { attribution, checkoutStart, sprintPayment, sprintRefunds } from "./sprint-events";
+import { attribution, checkoutStart, sprintPayment, sprintRefunds, recordConfirmedRefund } from "./sprint-events";
 import { recordServiceCancellation, recordServiceInvoice, recordServiceRefund, verifiedInvoiceCharge } from "./service-sales";
 import { matchesAiInfluenzaAdvertisedPrice } from "./ai-influenza-public-sales";
 import { personaCheckoutAttribution, type AiPersonaId } from "../lib/ai-persona-catalog";
@@ -623,6 +623,11 @@ export async function processStripeWebhook(
       await refundChargeCredits(event);
       await recordServiceRefund(event.data.object as Stripe.Charge);
       if (event.livemode) await sprintRefunds(stripe, event.data.object as Stripe.Charge);
+    }
+    if (event.livemode && event.type === "refund.updated") {
+      const refund = event.data.object;
+      const chargeId = typeof refund.charge === "string" ? refund.charge : refund.charge?.id;
+      if (chargeId) await recordConfirmedRefund(refund, chargeId);
     }
     // Umsatzkritische Events verdienen einen Ops-Alert — ehrlich, ohne Panic:
     // payment_failed heißt nicht sofort Kündigung, subscription.deleted schon.

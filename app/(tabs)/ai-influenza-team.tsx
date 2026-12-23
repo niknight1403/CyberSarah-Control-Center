@@ -164,6 +164,7 @@ export default function AiInfluenzaTeamScreen(){
 
                 {isAdmin?<>
           {activeView.id==="revenue"?<>
+            <SprintQueue />
             <Text style={s.sectionTitle}>Revenue Dashboard</Text>
             <View style={s.metrics}>
               <Metric label="Aufträge" value={overview.data?.counts.orders??"—"}/>
@@ -237,7 +238,6 @@ export default function AiInfluenzaTeamScreen(){
             </> : <Text style={s.notice}>{industry.error?"Tagesstatus nicht verfügbar":"Tagesstatus wird geladen …"}</Text>}
           </GlassCard>
           {/* Content-Entwuerfe des Funnels: Freigabe bleibt beim Menschen. */}
-          {isAdmin && <SprintQueue />}
           <AutonomousDraftsCard kinds={["content"]} accent="cyan" />
           <CreatorCommercialDraftsCard />
           <CreatorCapabilitiesCard />

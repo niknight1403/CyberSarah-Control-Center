@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import type Stripe from "stripe";
 import { pool } from "../server/sprint-db";
 import { plans } from "../server/sprint-plan";
-import { board, review } from "../server/sprint-router";
+import { board, review, approveDay } from "../server/sprint-router";
 import {
   recordVisit,
   attribution,
@@ -20,6 +20,12 @@ test("isolated PostgreSQL sprint, review race, signed-event downstream ledger", 
     "postgres://postgres@127.0.0.1:54837/postgres?sslmode=disable";
   const db = await pool();
   try {
+    assert.equal(
+      (await db.query("select to_regclass('growth_sprints') as existing"))
+        .rows[0].existing,
+      null,
+      "Requires an empty local test database",
+    );
     const migrate = readFileSync("drizzle/0045_growth_sprints.sql", "utf8");
     await db.query(migrate);
     const seed = () =>
@@ -54,6 +60,53 @@ test("isolated PostgreSQL sprint, review race, signed-event downstream ledger", 
     await assert.rejects(
       review({ post, revision: 0, operation: { type: "approve" } }, "admin"),
     );
+    // Fix the date of the fixture relative to the runner, even after the sprint ends.
+    await db.query(`with d as (update sprint_days set scheduled_date=(now() at time zone 'Europe/Berlin')::date where day_number=3 returning *)
+    update sprint_daily_items i set scheduled_date=d.scheduled_date from d where i.day_number=d.day_number and i.sprint_id=d.sprint_id`);
+    const entries = b.items
+      .filter((x) => x.day_number === 3)
+      .map((x) => ({ post: x.post_id, revision: x.revision }));
+    await assert.rejects(
+      approveDay(
+        { day: 3, entries: entries.map((x) => ({ ...x, revision: 0 })) },
+        "admin",
+      ),
+    );
+    assert.equal(
+      (await board()).items.filter((x) => x.approval_status === "approved")
+        .length,
+      0,
+    );
+    await approveDay({ day: 3, entries }, "admin");
+    assert.equal(
+      (await board()).items.filter((x) => x.approval_status === "approved")
+        .length,
+      3,
+    );
+    await assert.rejects(approveDay({ day: 3, entries }, "admin"));
+    await review(
+      {
+        post,
+        revision: 2,
+        operation: { type: "published", external: "fixture-post" },
+      },
+      "admin",
+    );
+    await review(
+      {
+        post,
+        revision: 3,
+        operation: {
+          type: "metrics",
+          views: 400,
+          comments: 0,
+          r3: 70,
+          r15: 50,
+        },
+      },
+      "admin",
+    );
+    assert.deepEqual((await board()).items[0].flags, ["sharpen_comment_cta"]);
     const v = await recordVisit(p.utm);
     assert.ok(v);
     assert.equal(await recordVisit(p.utm, v), v);

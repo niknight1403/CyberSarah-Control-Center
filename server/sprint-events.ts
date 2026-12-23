@@ -123,17 +123,26 @@ export async function sprintRefunds(stripe: Stripe, c: Stripe.Charge) {
   )
     return;
   for await (const r of stripe.refunds.list({ charge: c.id, limit: 100 })) {
-    if (
-      r.status !== "succeeded" ||
-      r.currency !== "eur" ||
-      r.amount <= 0 ||
-      r.charge !== c.id
-    )
-      continue;
-    await db.query(
-      `insert into attribution_events(visit_id,post_id,event_type,event_key,stripe_session_id,order_key,charge_id,payment_kind,amount_cents)
-select visit_id,post_id,'refund',$2,stripe_session_id,order_key,charge_id,payment_kind,$3 from attribution_events where charge_id=$1 and event_type='payment_succeeded' on conflict do nothing`,
-      [c.id, "refund:" + r.id, r.amount],
-    );
+    await recordConfirmedRefund(r, c.id);
   }
+}
+// Invoked from a verified live webhook or a live charge reconciliation.
+export async function recordConfirmedRefund(
+  r: Stripe.Refund,
+  chargeId: string,
+) {
+  if (
+    r.status !== "succeeded" ||
+    r.currency !== "eur" ||
+    r.amount <= 0 ||
+    (typeof r.charge === "string" ? r.charge : r.charge?.id) !== chargeId
+  )
+    return;
+  await (
+    await pool()
+  ).query(
+    `insert into attribution_events(visit_id,post_id,event_type,event_key,stripe_session_id,order_key,charge_id,payment_kind,amount_cents)
+select visit_id,post_id,'refund',$2,stripe_session_id,order_key,charge_id,payment_kind,$3 from attribution_events where charge_id=$1 and event_type='payment_succeeded' on conflict do nothing`,
+    [chargeId, "refund:" + r.id, r.amount],
+  );
 }

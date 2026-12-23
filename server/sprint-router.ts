@@ -125,7 +125,50 @@ insert into sprint_reviews(post_id,revision,actor,action) select post_id,revisio
       message: "Status oder Datum geändert. Neu laden.",
     });
 }
+const dayRequest = z.object({
+  day: z.number().int().min(1).max(14),
+  entries: z
+    .array(z.object({ post: z.string().max(100), revision: count }))
+    .length(3),
+});
+export async function approveDay(
+  input: z.infer<typeof dayRequest>,
+  actor: string,
+) {
+  const db = await pool();
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query(
+      `with changed as (
+ update sprint_daily_items i set approval_status='approved',approved_at=now(),revision=i.revision+1
+ from growth_sprints s,jsonb_to_recordset($3::jsonb) as requested(post text, revision int)
+ where s.name=$1 and s.id=i.sprint_id and s.status='active' and i.day_number=$2
+ and i.scheduled_date>=(now() at time zone 'Europe/Berlin')::date
+ and i.post_id=requested.post and i.revision=requested.revision
+ and i.approval_status in ('pending_approval','needs_edit')
+ returning i.post_id,i.revision)
+ insert into sprint_reviews(post_id,revision,actor,action)
+ select post_id,revision,$4,'approve_day' from changed`,
+      [campaign, input.day, JSON.stringify(input.entries), actor],
+    );
+    if (result.rowCount !== 3)
+      throw new TRPCError({
+        code: "CONFLICT",
+        message: "Tagesplan geändert. Bitte erneut prüfen.",
+      });
+    await client.query("COMMIT");
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
+  }
+}
 export const sprintRouter = router({
+  approveDay: admin
+    .input(dayRequest)
+    .mutation(({ input, ctx }) => approveDay(input, String(ctx.user.id))),
   visit: publicProcedure
     .input(
       z.object({

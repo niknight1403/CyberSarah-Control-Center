@@ -1,17 +1,18 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCallback, useEffect, useRef } from "react";
 import { useLocalSearchParams } from "expo-router";
 import { trpc } from "@/lib/trpc";
 const key = "cs.s14.touch";
-function read() {
+async function read() {
   try {
-    const value = JSON.parse(localStorage.getItem(key) ?? "null");
+    const value = JSON.parse((await AsyncStorage.getItem(key)) ?? "null");
     if (
       value?.until > Date.now() &&
       typeof value.id === "string" &&
       /^[a-f0-9-]{36}$/.test(value.id)
     )
-      return value.id as string;
-    localStorage.removeItem(key);
+      return { id: value.id as string, until: Number(value.until) };
+    await AsyncStorage.removeItem(key);
   } catch {}
 }
 export function useSprintVisit() {
@@ -37,12 +38,15 @@ export function useSprintVisit() {
   const resolve = useCallback(() => {
     if (current.current?.tags === tags) return current.current.result;
     const input = JSON.parse(tags);
-    const previous = read();
+
     const result = (async () => {
+      const known = await read();
+      if (current.current?.tags !== tags) return;
+      const previous = known?.id;
       if (!Object.keys(input).some((k) => k.startsWith("utm_")))
         return previous;
       try {
-        localStorage.removeItem(key);
+        await AsyncStorage.removeItem(key);
       } catch {}
       if (
         input.utm_campaign !== "cs_20261223_s14" ||
@@ -52,9 +56,12 @@ export function useSprintVisit() {
       const id = await mutateAsync({ tags: input, previous }).catch(() => null);
       if (id && current.current?.tags === tags) {
         try {
-          localStorage.setItem(
+          await AsyncStorage.setItem(
             key,
-            JSON.stringify({ id, until: Date.now() + 604800000 }),
+            JSON.stringify({
+              id,
+              until: known?.id === id ? known.until : Date.now() + 604800000,
+            }),
           );
         } catch {}
         return id;
