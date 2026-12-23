@@ -1,3 +1,4 @@
+import industries from "@/lib/industry-plans.json";
 import { router } from "expo-router";
 import { AI_PERSONAS, getAiPersonaId } from "../lib/ai-persona-catalog";
 /**
@@ -88,10 +89,10 @@ export default function AiInfluenzaVerkaufsseite() {
   };
   const [checkoutError, setCheckoutError] = useState("");
   const [planError, setPlanError] = useState(false);
-  async function openCafePlan() {
+  async function openCafePlan(path = "/content-plan-cafe") {
     setPlanError(false);
     try {
-      await Linking.openURL(`${getApiBaseUrl()}/content-plan-cafe`);
+      await Linking.openURL(`${getApiBaseUrl()}${path}`);
     } catch {
       setPlanError(true);
     }
@@ -115,6 +116,7 @@ export default function AiInfluenzaVerkaufsseite() {
   const { interest, checkout, topic, persona: rawPersona } = useLocalSearchParams<{ topic?: string; persona?: string; interest?: string; checkout?: string }>();
   const persona = getAiPersonaId(rawPersona);
   const recommendation = persona ? AI_PERSONAS[persona] : null;
+  const industry = industries.find((item) => item.slug === topic);
   const cafe = topic === "cafe";
   const [packageChoice, setPackageChoice] = useState<AiInfluenzaIntroPackageChoice>(
     initialInterest(interest ?? recommendation?.packageId),
@@ -171,11 +173,11 @@ export default function AiInfluenzaVerkaufsseite() {
         <ScrollView ref={scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           <View style={styles.header}>
             <Text style={styles.eyebrow}>CYBERSARAH · AI INFLUENZA TEAM</Text>
-            <Text style={styles.title}>{cafe ? "Vom Frühstücksangebot zum fertigen Café-Beitrag" : "Was möchtest du auf Social Media erreichen?"}</Text>
+            <Text style={styles.title}>{cafe ? "Vom Frühstücksangebot zum fertigen Café-Beitrag" : industry ? `Social Media für ${industry.name}` : "Was möchtest du auf Social Media erreichen?"}</Text>
             <Text style={styles.lead}>
               {cafe
                 ? "Du lieferst Speisekarte, Öffnungszeiten und Tonfall. Wir erstellen daraus Texte und Bildideen für deine Gäste."
-                : "Für regelmäßige Beiträge gibt es Starter. Für eine Kampagne mit Kurzvideos kannst du den Growth-Piloten anfragen."}
+                : industry ? industry.hook + " " + industry.show : "Für regelmäßige Beiträge gibt es Starter. Für eine Kampagne mit Kurzvideos kannst du den Growth-Piloten anfragen."}
             </Text>
             {recommendation && <Text style={styles.stepDetail}>
               {recommendation.name} · {recommendation.format} · Empfehlung für dich – {AI_INFLUENZA_INTRO_PACKAGE_LABELS[recommendation.packageId]}
@@ -204,6 +206,7 @@ export default function AiInfluenzaVerkaufsseite() {
             <Text style={styles.deliverable}>· Persona „Jules“: zeigt im Bild-Post Bohne, Mahlgrad und Zubereitung.</Text>
             <Text style={styles.deliverable}>· Persona „Nika“: beantwortet die Frage „Für welche Brühmethode passt sie?“</Text>
             <Text style={styles.tinyNote}>Redaktionelles Beispiel, keine Kundenreferenz und keine Aussage über erzielte Reichweite.</Text>
+            <GlowButton label="Wochenpläne für sieben Branchen" accent="cyan" variant="secondary" onPress={() => void openCafePlan("/branchen")} />
             <GlowButton label="Café-Wochenplan ansehen" accent="cyan" variant="secondary" onPress={() => void openCafePlan()} />
             {planError ? <Text style={styles.error} accessibilityRole="alert">Der Wochenplan konnte nicht geöffnet werden.</Text> : null}
           </GlassCard>
@@ -341,8 +344,8 @@ export default function AiInfluenzaVerkaufsseite() {
               })}
             </View>
 
-            {cafe && !goal && <GlowButton label="Café-Beispiel übernehmen" accent="cyan" variant="secondary"
-              onPress={() => setGoal("Ich möchte mehr Gäste für unser Café-Frühstück erreichen. Welches Paket passt zu uns?")} />}
+            {industry && !goal && <GlowButton label="Beispiel für meine Branche übernehmen" accent="cyan" variant="secondary"
+              onPress={() => setGoal(`Ich interessiere mich für den Wochenplan für ${industry.name}. Mein Ziel sind mehr ${industry.metric}. Welches Paket passt dazu?`)} />}
             <TextInput
               style={[styles.input, styles.inputMultiline]}
               value={goal}

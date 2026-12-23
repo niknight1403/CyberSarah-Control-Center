@@ -1,3 +1,4 @@
+import { runIndustryDay } from "./industry-agent";
 import { and, desc, eq, gte, or, sql } from "drizzle-orm";
 import { draftQueue,publishingJobs,revenueAttributionEvents,revenueExperiments,users } from "../drizzle/schema";
 import { DRAFT_MAX_PENDING_BY_KIND, type RevenueLoopDraftPayload } from "../lib/draft-engine-logic";
@@ -150,6 +151,7 @@ async function tick(){
   if(busy)return; busy=true;
   try{
     const result=await runChannelAutopilot();
+    await runIndustryDay(result.snapshot).catch(() => console.warn("[Branchen] Lauf unvollständig, Freigaben und Produktzuordnung prüfen."));
     if(result.generated>0) console.log(`[Channel-Autopilot] ${result.decision.lever}: ${result.generated} neue Pending-Drafts, 0 externe Aktionen.`);
   }catch(error){console.error("[Channel-Autopilot] Tick-Fehler:",error instanceof Error?error.message:error);}
   finally{busy=false;}

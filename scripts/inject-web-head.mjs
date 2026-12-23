@@ -115,7 +115,7 @@ export function injectWebHead(html, tags = HEAD_TAGS, structuredData = STRUCTURE
 
 export function injectOffersHead(html) {
   const title = "Social-Media-Pakete für Unternehmen | CyberSarah";
-  const description = "Vergleiche Starter für 299 € monatlich und den Growth-Piloten für einmalig 999 €. Schau dir den kostenlosen Café-Wochenplan an oder frage ein Gespräch an.";
+  const description = "Vergleiche das monatliche Starter-Abo und den einmaligen Growth-Piloten für 30 Tage. Schau dir den kostenlosen Café-Wochenplan an oder frage ein Gespräch an.";
   const url = `${BASE_URL}/ai-influenza`;
   const tags = HEAD_TAGS.map((tag) => {
     if (tag.rel === "canonical") return { ...tag, href: url };
@@ -133,6 +133,47 @@ export function injectOffersHead(html) {
   return result.html.replace("<title>" + TITLE + "</title>", "<title>" + title + "</title>");
 }
 
+export function writeIndustryPages(target) {
+  const plans = JSON.parse(readFileSync(new URL("../lib/industry-plans.json", import.meta.url), "utf8"));
+  const esc = (s) => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+  const links = [];
+  function page(slug, title, description, body) {
+    const url = BASE_URL + "/" + slug;
+    links.push(url);
+    const head = renderHeadTags([
+      {tag:"link", rel:"canonical", href:url},
+      {tag:"meta", name:"description", content:esc(description)},
+      {tag:"meta", property:"og:url", content:url},
+      {tag:"meta", property:"og:title", content:esc(title)},
+      {tag:"meta", property:"og:description", content:esc(description)},
+      {tag:"meta", property:"og:image", content:BASE_URL + "/og-image.png"},
+    ], {"@context":"https://schema.org","@type":"WebPage",name:title,url,inLanguage:"de-DE"});
+    writeFileSync(path.join(target, slug + ".html"), `<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)} | CyberSarah</title>${head}
+<style>*{box-sizing:border-box}body{margin:0;background:#0a0d12;color:#f2f6fb;font:1.05rem/1.6 system-ui}main{max-width:60rem;margin:auto;padding:clamp(1.25rem,5vw,4rem)}h1{font-size:clamp(2rem,6vw,3.8rem);line-height:1.08;letter-spacing:-.04em}a{color:#8bf0ff}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:1rem;margin:2rem 0}article,section a{padding:1.25rem;border-radius:1rem;background:#111b26;border:1px solid #39556b}strong{display:block;color:#89f4e1}section a{text-decoration:none}.cta{display:inline-block;background:#8bf0ff;color:#081526;font-weight:700;padding:.8rem 1rem;border-radius:.6rem}footer{margin-top:3rem;display:flex;flex-wrap:wrap;gap:1rem}a:focus-visible{outline:3px solid white;outline-offset:3px}</style>
+</head><body><main><a href="/angebote">CyberSarah · Angebote</a><h1>${esc(title)}</h1>${body}
+<footer><a href="/branchen">Alle Branchen</a><a href="/impressum">Impressum</a><a href="/datenschutz">Datenschutz</a><a href="/agb">AGB</a></footer></main></body></html>`);
+  }
+  page("branchen", "Eine Woche Social Media für deine Branche", "Sieben kostenlose Wochenpläne mit Fragen, Bildideen und einem konkreten Ziel.",
+    '<p>Wähle deine Branche. Jeder Plan enthält drei Beiträge und eine Idee, wie du die Resonanz im Betrieb prüfst.</p><section>' +
+    plans.map(p => `<a href="/plan-${p.slug}"><strong>${esc(p.name)}</strong>${esc(p.hook)}</a>`).join("") + '</section>');
+  for (const p of plans) {
+    if (!/^[a-z]+$/.test(p.slug)) throw Error("Invalid industry");
+    page("plan-" + p.slug, "Social-Media-Plan für " + p.name, p.hook + " " + p.ask,
+      `<p>„${esc(p.hook)}“</p><section><article><strong>Montag · Umfrage</strong>${esc(p.ask)}</article><article><strong>Mittwoch · Einblick</strong>${esc(p.show)}</article><article><strong>Freitag · Einladung</strong>${esc(p.action)}</article></section>
+      <h2>So prüfst du die Resonanz</h2><p>Vergleiche die Zahl für „${esc(p.metric)}“ mit der Vorwoche. Zähle getrennt, wie oft Gäste oder Kunden den Beitrag ausdrücklich erwähnen.</p>
+      ${p.slug === "cafe" ? '<p><a href="/content-plan-cafe">Fertige Texte zur Frühstückswoche</a></p>' : ''}
+      <a class="cta" href="/ai-influenza?topic=${p.slug}&amp;interest=starter">Monatsplan und Preise ansehen</a>`);
+  }
+  const sitemap = path.join(target,"sitemap.xml");
+  if (existsSync(sitemap)) {
+    const xml = readFileSync(sitemap,"utf8");
+    writeFileSync(sitemap, xml.replace("</urlset>", links.filter(url => !xml.includes("<loc>" + url + "</loc>"))
+      .map(url => "  <url><loc>" + url + "</loc></url>\n").join("") + "</urlset>"));
+  }
+}
+
 function main() {
   const target = process.argv[2] ?? "web-dist";
   const file = path.join(target, "index.html");
@@ -141,6 +182,7 @@ function main() {
     process.exitCode = 1;
     return;
   }
+  writeIndustryPages(target);
   const before = readFileSync(file, "utf8");
   const result = injectWebHead(before);
   if (!result.changed) {
