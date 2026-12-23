@@ -21,6 +21,7 @@ concurrency:
 jobs:
   build-apk:
     name: Expo-Web-Export → Capacitor → Gradle-APK (Entwicklung + Admin)
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -101,6 +102,7 @@ jobs:
       - name: Startup-Shell injizieren + Web-Smoke-Gate (Sprint 195) — Entwicklung
         run: |
           node scripts/inject-startup-shell.mjs web-dist
+          node scripts/inject-web-head.mjs web-dist
           node scripts/web-export-smoke.mjs web-dist
 
       - name: Capacitor-Sync — Variante Entwicklung
@@ -148,6 +150,7 @@ jobs:
       - name: Startup-Shell injizieren + Web-Smoke-Gate (Sprint 195) — Admin
         run: |
           node scripts/inject-startup-shell.mjs web-dist
+          node scripts/inject-web-head.mjs web-dist
           node scripts/web-export-smoke.mjs web-dist
 
       - name: Capacitor-Sync — Variante Admin
@@ -251,8 +254,23 @@ jobs:
           Zum Release gehören auch das signierte Android App Bundle, der Webexport, das Manifest und die SHA-256-Prüfsummen.
           Gebaut aus Commit ${GITHUB_SHA}."
           RELEASE_FILES="CyberSarah-ControlCenter-v${VERSION}-dev.apk CyberSarah-ControlCenter-v${VERSION}-admin.apk CyberSarah-ControlCenter-v${VERSION}-release.aab CyberSarah-ControlCenter-v${VERSION}-manifest.json CyberSarah-ControlCenter-v${VERSION}-SHA256SUMS.txt ${WEB_ZIP}"
+          SOURCE_SHA="$(git rev-parse --verify HEAD)"
+          test "$SOURCE_SHA" = "$GITHUB_SHA"
+          test "$(jq -er '.source.commitSha' "CyberSarah-ControlCenter-v${VERSION}-manifest.json")" = "$SOURCE_SHA"
+
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "Release $TAG already exists; refusing to replace its assets." >&2
+            exit 1
+          fi
+
+          # POST is an atomic create; it fails if the tag already exists.
+          # Never move an existing tag, including after a partial release attempt.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/$TAG" -f sha="$SOURCE_SHA" >/dev/null
+          TAG_SHA="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha')"
+          test "$TAG_SHA" = "$SOURCE_SHA"
           gh release create "$TAG" $RELEASE_FILES \
-            --target "$GITHUB_SHA" --latest \
+            --verify-tag --latest \
             --title "CyberSarah Control Center v${VERSION}" \
             --notes "$NOTES"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"

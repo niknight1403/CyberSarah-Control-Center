@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { getAiPersonaId } from "../lib/ai-persona-catalog";
+import { AI_PERSONAS, getAiPersonaId } from "../lib/ai-persona-catalog";
 /**
  * Oeffentliche Verkaufsseite des AI Influenza Teams.
  *
@@ -112,9 +112,10 @@ export default function AiInfluenzaVerkaufsseite() {
   const [goal, setGoal] = useState("");
   const { interest, checkout, topic, persona: rawPersona } = useLocalSearchParams<{ topic?: string; persona?: string; interest?: string; checkout?: string }>();
   const persona = getAiPersonaId(rawPersona);
+  const recommendation = persona ? AI_PERSONAS[persona] : null;
   const cafe = topic === "cafe";
   const [packageChoice, setPackageChoice] = useState<AiInfluenzaIntroPackageChoice>(
-    initialInterest(interest),
+    initialInterest(interest ?? recommendation?.packageId),
   );
   function chooseInquiry(packageId: AiInfluenzaPackageId) {
     setPackageChoice(packageId);
@@ -174,6 +175,9 @@ export default function AiInfluenzaVerkaufsseite() {
                 ? "Du lieferst Speisekarte, Öffnungszeiten und Tonfall. Wir erstellen daraus Texte und Bildideen für deine Gäste."
                 : "Für regelmäßige Beiträge gibt es Starter. Für eine Kampagne mit Kurzvideos kannst du den Growth-Piloten anfragen."}
             </Text>
+            {recommendation && <Text style={styles.stepDetail}>
+              {recommendation.name} · {recommendation.format} passen zum Paket {AI_INFLUENZA_INTRO_PACKAGE_LABELS[recommendation.packageId]}.
+            </Text>}
             <StatusChip label="Veröffentlichung nach Freigabe" accent="magenta" />
             <GlowButton label={`Pakete ab ${euro(AI_INFLUENZA_PACKAGES.starter.monthlyPriceCents)} im Monat vergleichen`}
               accent="magenta" onPress={() => scroll.current?.scrollTo({ y: packageOffset.current, animated: true })} />
@@ -210,6 +214,7 @@ export default function AiInfluenzaVerkaufsseite() {
             const pilot = packageId === "growth" ? AI_INFLUENZA_GROWTH_PILOT : null;
             return (
               <GlassCard key={pkg.id} accent="magenta" style={styles.card}>
+                {recommendation?.packageId === packageId && <StatusChip label={`Passend zu ${recommendation.name}`} accent="cyan" />}
                 <View style={styles.packageHead}>
                   <Text style={styles.packageName}>{AI_INFLUENZA_INTRO_PACKAGE_LABELS[packageId]}</Text>
                   <Text style={styles.price}>{packageId === "elite" ? "Auf Anfrage" : euro(pilot?.priceCents ?? pkg.monthlyPriceCents)}</Text>

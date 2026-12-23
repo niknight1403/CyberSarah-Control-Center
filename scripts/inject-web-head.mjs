@@ -113,6 +113,26 @@ export function injectWebHead(html, tags = HEAD_TAGS, structuredData = STRUCTURE
   return { html: next, changed: next !== html, reason: "Kopf ersetzt" };
 }
 
+export function injectOffersHead(html) {
+  const title = "Social-Media-Pakete für Unternehmen | CyberSarah";
+  const description = "Vergleiche Starter für 299 € monatlich und den Growth-Piloten für einmalig 999 €. Schau dir den kostenlosen Café-Wochenplan an oder frage ein Gespräch an.";
+  const url = `${BASE_URL}/ai-influenza`;
+  const tags = HEAD_TAGS.map((tag) => {
+    if (tag.rel === "canonical") return { ...tag, href: url };
+    const key = tag.property ?? tag.name;
+    if (key === "og:url") return { ...tag, content: url };
+    if (["og:title", "twitter:title"].includes(key)) return { ...tag, content: title };
+    if (["description", "og:description", "twitter:description"].includes(key)) return { ...tag, content: description };
+    return tag;
+  });
+  const result = injectWebHead(html, tags, {
+    "@context": "https://schema.org", "@type": "Service",
+    name: title, description, url, inLanguage: "de-DE",
+    provider: { "@type": "Organization", name: "CyberSarah" },
+  });
+  return result.html.replace("<title>" + TITLE + "</title>", "<title>" + title + "</title>");
+}
+
 function main() {
   const target = process.argv[2] ?? "web-dist";
   const file = path.join(target, "index.html");
@@ -127,6 +147,7 @@ function main() {
     console.log(`[web-head] unveraendert (${result.reason}).`);
     return;
   }
+  writeFileSync(path.join(target, "ai-influenza.html"), injectOffersHead(before));
   writeFileSync(file, result.html);
   console.log(`[web-head] ${file}: Titel, Sprache und ${HEAD_TAGS.length + 1} Kopf-Eintraege gesetzt.`);
 }

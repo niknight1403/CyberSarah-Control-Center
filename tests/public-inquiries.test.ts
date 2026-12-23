@@ -1,3 +1,5 @@
+import { injectOffersHead } from "../scripts/inject-web-head.mjs";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   AI_INFLUENZA_INTRO_PACKAGE_LABELS,
@@ -38,4 +40,15 @@ describe("Öffentliche Paketwahl", () => {
       expect(validIntroEmail(value)).toBe(false);
     }
   });
+});
+
+it("liefert eine eigene Angebotsvorschau ohne den kostenlosen App-Tarif", () => {
+  const html = injectOffersHead("<html><head><title>Test</title></head><body></body></html>");
+  expect(html).toContain('rel="canonical" href="https://cybersarah-control-center-hmlc.onrender.com/ai-influenza"');
+  expect(html).toContain("Social-Media-Pakete");
+  expect(html).not.toContain('"price":"0"');
+  expect(injectOffersHead(html)).toBe(html);
+  const plan = readFileSync("public/content-plan-cafe.html", "utf8");
+  expect(plan).toContain("/ai-influenza?topic=cafe&amp;interest=starter");
+  expect(plan.match(/<article>/g)).toHaveLength(3);
 });
