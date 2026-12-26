@@ -1,16 +1,16 @@
 {
-  "stand": "2026-12-26T00:52:55",
-  "aktiv": "gemini",
-  "aktiv_name": "Google Gemini Free Tier (Hauptkey)",
-  "endpunkt": "https://generativelanguage.googleapis.com/v1beta/openai/",
-  "modell": "gemma-4-26b-a4b-it",
+  "stand": "2026-12-26T06:57:55",
+  "aktiv": "groq",
+  "aktiv_name": "Groq Free Tier",
+  "endpunkt": "https://api.groq.com/openai/v1",
+  "modell": "openai/gpt-oss-120b",
   "anbieter": [
     {
       "id": "gemini",
-      "status": "VERFUEGBAR",
-      "http_status": null,
-      "modell": "gemma-4-26b-a4b-it",
-      "detail": "gemma-4-26b-a4b-it",
+      "status": "NICHT KONFIGURIERT/ERREICHBAR",
+      "http_status": 503,
+      "modell": "gemma-4-31b-it",
+      "detail": "503 gemma-4-31b-it",
       "hinweis": null
     },
     {
@@ -25,17 +25,17 @@
       "id": "groq",
       "status": "VERFUEGBAR",
       "http_status": null,
-      "modell": "qwen/qwen3.8-27b",
-      "detail": "qwen/qwen3.8-27b",
+      "modell": "openai/gpt-oss-120b",
+      "detail": "openai/gpt-oss-120b",
       "hinweis": null
     },
     {
       "id": "openrouter",
-      "status": "VERFUEGBAR",
-      "http_status": null,
+      "status": "LIMIT ERREICHT",
+      "http_status": 429,
       "modell": "prime-intellect/intellect-4:free",
-      "detail": "prime-intellect/intellect-4:free",
-      "hinweis": null
+      "detail": "429 prime-intellect/intellect-4:free",
+      "hinweis": "Changer rotiert weiter"
     },
     {
       "id": "cerebras",
