@@ -1,5 +1,5 @@
 {
-  "stand": "2026-12-29T02:08:48",
+  "stand": "2026-12-29T09:51:04",
   "aktiv": "groq",
   "aktiv_name": "Groq Free Tier",
   "endpunkt": "https://api.groq.com/openai/v1",
@@ -31,11 +31,11 @@
     },
     {
       "id": "openrouter",
-      "status": "LIMIT ERREICHT",
-      "http_status": 429,
-      "modell": "prime-intellect/intellect-4:free",
-      "detail": "429 prime-intellect/intellect-4:free",
-      "hinweis": "Changer rotiert weiter"
+      "status": "VERFUEGBAR",
+      "http_status": null,
+      "modell": "google/gemma-4-26b-a4b-it:free",
+      "detail": "google/gemma-4-26b-a4b-it:free",
+      "hinweis": null
     },
     {
       "id": "cerebras",
