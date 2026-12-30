@@ -1,29 +1,70 @@
-name: Free provider GET diagnostics
+name: One-time admin provider status
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  provider-get:
+  provider-status:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     env:
-      GROQ_KEY: ${{ secrets.AI_GROQ_API_KEY || secrets.GROQ_API_KEY }}
-      GEMINI_KEY: ${{ secrets.AI_GEMINI_API_KEY || secrets.GEMINI_API_KEY }}
-      OPENROUTER_KEY: ${{ secrets.AI_OPENROUTER_API_KEY || secrets.OPENROUTER_API_KEY }}
+      ADMIN_EMAIL: niko.oeben@gmail.com
       ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
     steps:
-      - name: Check configured provider model endpoints with GET only
+      - name: One login followed by provider status GETs
         shell: bash
         run: |
           set -euo pipefail
-          if [ -n "$ADMIN_PASSWORD" ]; then echo 'ADMIN_CREDENTIAL_PRESENT'; else echo 'ADMIN_CREDENTIAL_MISSING'; fi
-          check_get() {
-            local name="$1" url="$2" key="$3" code
-            if [ -z "$key" ]; then echo "$name NOT_CONFIGURED"; return; fi
-            code="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 15 -H "Authorization: Bearer $key" "$url" || true)"
-            case "$code" in 200|401|402|403|404|429|500|502|503|504|000) echo "$name HTTP_$code" ;; *) echo "$name HTTP_OTHER" ;; esac
+          node <<'NODE'
+          const base = 'https://cybersarah-control-center-hmlc.onrender.com';
+          const email = process.env.ADMIN_EMAIL;
+          const password = process.env.ADMIN_PASSWORD;
+          const safeString = (v, allow) => allow.includes(v) ? v : 'unknown';
+          const numberOrNull = v => Number.isFinite(v) ? v : null;
+          const boolOrNull = v => typeof v === 'boolean' ? v : null;
+          const timeOrNull = v => typeof v === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(v) ? v : null;
+          const names = ['groq','gemini','openrouter','openai','together','anthropic','huggingface','ollama','lmstudio','local-ollama','local-lmstudio','managed','custom'];
+          async function run() {
+            if (!email || !password) { console.log('LOGIN CREDENTIAL_MISSING'); process.exitCode=1; return; }
+            let response;
+            try {
+              response = await fetch(`${base}/api/trpc/account.login`, {
+                method:'POST', headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({json:{email,password}}), signal:AbortSignal.timeout(60000), redirect:'error'
+              });
+            } catch { console.log('LOGIN NETWORK_ERROR'); process.exitCode=1; return; }
+            console.log('LOGIN HTTP_' + response.status);
+            if (!response.ok) { process.exitCode=1; return; }
+            let login;
+            try { login=await response.json(); } catch { console.log('LOGIN INVALID_RESPONSE'); process.exitCode=1; return; }
+            const session=login?.result?.data?.json?.sessionToken;
+            if (typeof session !== 'string' || !session) { console.log('LOGIN NO_SESSION'); process.exitCode=1; return; }
+            console.log('LOGIN ROLE_' + safeString(login?.result?.data?.json?.user?.role,['admin','user']).toUpperCase());
+            async function read(name) {
+              try {
+                const url = `${base}/api/trpc/${name}?input=${encodeURIComponent(JSON.stringify({json:null}))}`;
+                const res=await fetch(url,{method:'GET', headers:{Authorization:`Bearer ${session}`},signal:AbortSignal.timeout(60000),redirect:'error'});
+                console.log(name + ' HTTP_' + res.status);
+                if (!res.ok) { process.exitCode=1; return null; }
+                const payload=await res.json();
+                const data=payload?.result?.data?.json;
+                if (!data || typeof data!=='object') { console.log(name + ' INVALID_RESPONSE'); process.exitCode=1; return null; }
+                return data;
+              } catch { console.log(name + ' NETWORK_OR_RESPONSE_ERROR'); process.exitCode=1; return null; }
+            }
+            const rotation=await read('developmentChat.routeRotationStatus');
+            if (rotation) {
+              console.log('ROTATION '+JSON.stringify({enabled:boolOrNull(rotation.enabled),primary:safeString(rotation.primary,names),lastTickAt:timeOrNull(rotation.lastTickAt)}));
+              if (Array.isArray(rotation.routes)) for (const r of rotation.routes) console.log('ROUTE '+JSON.stringify({source:safeString(r.source,names),configured:boolOrNull(r.configured),poolStatus:safeString(r.poolStatus,['active','cooling','exhausted','unknown']),healthy:boolOrNull(r.healthy),reachable:boolOrNull(r.probe?.reachable),latencyMs:numberOrNull(r.probe?.latencyMs),cooldownUntilMs:numberOrNull(r.cooldownUntilMs)}));
+            }
+            const router=await read('developmentChat.routerStatus');
+            if (router && Array.isArray(router.health)) for (const h of router.health) console.log('ROUTER '+JSON.stringify({provider:safeString(h.provider,names),status:safeString(h.status,['unknown','ready','degraded','cooldown','unconfigured']),consecutiveFailures:numberOrNull(h.consecutiveFailures),lastCheckedAt:numberOrNull(h.lastCheckedAt),cooldownUntil:numberOrNull(h.cooldownUntil)}));
+            const throughput=await read('revenueOsV2.throughput');
+            if (throughput) {
+              const c=throughput.infrastructure?.providerCapacity;
+              const blockers=Array.isArray(throughput.blockers)?throughput.blockers:[];
+              console.log('CIRCUITS '+JSON.stringify({status:safeString(c?.status,['unknown','critical','degraded','healthy']),open:numberOrNull(c?.open),total:numberOrNull(c?.total),available:numberOrNull(c?.available),llmBlocker:blockers.includes('Alle LLM-Provider-Circuits offen'),blockerCount:blockers.length}));
+            }
           }
-          check_get GROQ https://api.groq.com/openai/v1/models "$GROQ_KEY"
-          check_get GEMINI https://generativelanguage.googleapis.com/v1beta/openai/models "$GEMINI_KEY"
-          check_get OPENROUTER https://openrouter.ai/api/v1/models "$OPENROUTER_KEY"
+          run().catch(()=>{console.log('DIAGNOSTIC ERROR'); process.exitCode=1;});
+          NODE
