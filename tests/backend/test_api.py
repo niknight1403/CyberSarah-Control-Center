@@ -6,12 +6,13 @@ from httpx import AsyncClient
 
 
 async def test_health(client: AsyncClient) -> None:
-    response = await client.get("/api/health")
-    assert response.status_code == 200
-    body = response.json()
-    assert body["ok"] is True
-    assert body["database"] is True
-    assert body["mode"] == "manual"
+    for path in ("/api/health", "/healthz"):
+        response = await client.get(path)
+        assert response.status_code == 200
+        body = response.json()
+        assert body["ok"] is True
+        assert body["database"] is True
+        assert body["mode"] == "manual"
 
 
 async def test_create_and_list_tasks(client: AsyncClient) -> None:

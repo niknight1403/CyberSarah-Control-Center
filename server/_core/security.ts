@@ -58,9 +58,12 @@ export function createSecurityMiddleware() {
     const protectedTraffic =
       req.path?.startsWith("/api/") === true ||
       req.path?.startsWith("/oauth/") === true;
+    // The public, lightweight health probe is used by Render and deployment
+    // gates; it must not be starved by user/API traffic sharing the same IP.
+    const healthProbe = req.method === "GET" && req.path === "/api/health";
     // Statische Web-/Expo-Assets, Fonts und Bilder duerfen das API-Budget nicht
     // verbrauchen. Sonst kann ein normaler App-Start den Nutzer selbst drosseln.
-    if (!protectedTraffic) {
+    if (!protectedTraffic || healthProbe) {
       next();
       return;
     }

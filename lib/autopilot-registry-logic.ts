@@ -52,8 +52,8 @@ export const AUTOPILOTS: readonly AutopilotEntry[] = [
   {
     id: "control-center",
     label: "Control-Center-Autopilot (Dachlauf)",
-    trigger: { kind: "cron", ref: ".github/workflows/control-center-autopilot.yml", cron: "17 */2 * * *" },
-    cadence: "alle 2 Stunden (Cron :17), nach Push-Deploy auf main und nach manuellem Render-Deploy",
+    trigger: { kind: "cron", ref: ".github/workflows/control-center-autopilot.yml", cron: "17 6 * * *" },
+    cadence: "taeglich um 06:17 UTC, nach Push-Deploy auf main und nach manuellem Render-Deploy",
     writes: "Revenue-Scans, Optimierungs-Experimente, Entwuerfe, Hub-Abdeckung, Discovery, Growth-Schritte",
     gates: [
       "METRICS_TOKEN",

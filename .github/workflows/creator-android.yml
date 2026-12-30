@@ -48,6 +48,7 @@ jobs:
         env:
           EXPO_PUBLIC_VC_ENABLED: 'true'
           EXPO_PUBLIC_API_BASE_URL: https://cybersarah-control-center-hmlc.onrender.com
+          EXPO_PUBLIC_CYBERSARAH_BACKEND_URL: ${{ vars.CYBERSARAH_BACKEND_URL || 'https://cybersarah-backend.onrender.com' }}
         run: |
           mkdir -p node_modules/react-native-css-interop/.cache
           touch node_modules/react-native-css-interop/.cache/web.css

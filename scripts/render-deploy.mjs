@@ -18,9 +18,11 @@
  */
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { appendFileSync } from "node:fs";
 import {
   mailDeploymentEnv,
   buildServiceCreateRequest,
+  buildBackendEnv,
   buildServiceEnv,
   mergePersistedRenderEnvVars,
   buildWorkspaceEnv,
@@ -30,6 +32,7 @@ import {
   publicServiceUrl,
   renderApiError,
   validateDatabaseUrl,
+  validateNeonDatabaseUrl,
   validateRenderApiKey,
   verifyRenderLiveCommit,
 
@@ -45,6 +48,15 @@ const domain = args.has("--domain");
 function env(name, fallback) {
   const value = process.env[name];
   return value !== undefined && value.trim() !== "" ? value : fallback;
+}
+
+function writeActionOutput(name, value) {
+  const outputPath = process.env.GITHUB_OUTPUT;
+  if (!outputPath) return;
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || /[\r\n]/.test(value)) {
+    throw new Error("Ungueltiger Wert fuer den GitHub-Actions-Output.");
+  }
+  appendFileSync(outputPath, `${name}=${value}\n`, "utf8");
 }
 
 async function apiFetch(path, options = {}) {
@@ -200,12 +212,80 @@ async function verifyPublic(url, healthPath = "/api/health") {
   log(`${healthPath}: ${health.status} OK`);
 }
 
+/** Provisioniert FastAPI ausschliesslich auf Free und nutzt die bestehende Neon-DB. */
+async function deployBackend(appPublicUrl, databaseUrl) {
+  const dbCheck = validateNeonDatabaseUrl(databaseUrl);
+  if (!dbCheck.ok) throw new Error(`Backend-DATABASE_URL ungueltig: ${dbCheck.reason}`);
+  const jwtSecret = env("JWT_SECRET", "").trim();
+  const ownerOpenId = env("OWNER_OPEN_ID", "").trim();
+  if (!jwtSecret || !ownerOpenId) {
+    throw new Error("JWT_SECRET und OWNER_OPEN_ID sind für die Backend-Absicherung erforderlich.");
+  }
+  const serviceName = env("RENDER_BACKEND_SERVICE_NAME", "cybersarah-backend");
+  const origins = [
+    appPublicUrl,
+    "https://app.cybersarah-ki.com",
+    "https://www.cybersarah-ki.com",
+    "https://localhost",
+    "http://localhost",
+    "capacitor://localhost",
+  ].filter(Boolean);
+  const { service, publicUrl } = await upsertService({
+    serviceName,
+    runtime: "python",
+    plan: "free",
+    buildCommand: "pip install -r backend/requirements.txt",
+    startCommand: "python -m backend --host 0.0.0.0 --port $PORT",
+    requireFreeService: true,
+    requireActualUrl: true,
+    envLines: buildBackendEnv({
+      databaseUrl: dbCheck.url,
+      jwtSecret,
+      ownerOpenId,
+      allowedOrigins: [...new Set(origins)].join(","),
+    }),
+  });
+  if (!service) return { service, publicUrl }; // Dry-Run
+  const healthResponse = await fetch(`${publicUrl}/api/health`, {
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(120_000),
+  });
+  const health = await healthResponse.json().catch(() => null);
+  if (!healthResponse.ok || health?.ok !== true || health?.database !== true || health?.mode !== "manual") {
+    throw new Error("FastAPI-Health meldet keine gesunde Neon-Datenbank im sicheren manuellen Modus.");
+  }
+  log(`Backend /api/health: ${healthResponse.status}, database=true, mode=manual.`);
+  return { service, publicUrl };
+}
+
+/** Verify the backend rejects a protected route without an owner session. */
+async function verifyBackendAuth(backendUrl) {
+  const protectedProbe = await fetch(`${backendUrl}/api/agent/status`, {
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (protectedProbe.status !== 401) {
+    throw new Error(`Backend-Auth-Gate erwartet 401 ohne Session, erhielt ${protectedProbe.status}.`);
+  }
+  log("Backend-Owner-Auth aktiv; unauthentifizierter Statuszugriff abgewiesen.");
+}
+
 /**
  * Legt den Service an (falls neu) und setzt das ENV vollstaendig
  * (idempotent — bestehende Services werden aktualisiert, nicht dupliziert).
  * Liefert { service, publicUrl } mit der echten onrender-Domain.
  */
-async function upsertService({ serviceName, envLines, rootDir, healthCheckPath }) {
+async function upsertService({
+  serviceName,
+  envLines,
+  rootDir,
+  healthCheckPath,
+  runtime = "docker",
+  plan = "free",
+  buildCommand,
+  startCommand,
+  requireFreeService = false,
+  requireActualUrl = false,
+}) {
   const assumedUrl = `https://${serviceName}.onrender.com`;
 
   const requestBody = buildServiceCreateRequest({
@@ -213,7 +293,28 @@ async function upsertService({ serviceName, envLines, rootDir, healthCheckPath }
     envLines,
     rootDir,
     healthCheckPath,
+    runtime,
+    plan,
+    buildCommand,
+    startCommand,
   });
+
+  const assertFreeRuntime = (rawService) => {
+    const record = rawService?.service ?? rawService ?? {};
+    const details = record.serviceDetails ?? {};
+    if (details.plan !== "free" || details.runtime !== runtime) {
+      throw new Error(
+        `Render-Service "${serviceName}" muss runtime=${runtime}, plan=free haben; vorhandene Konfiguration wird nicht veraendert.`,
+      );
+    }
+  };
+  const resolveUrl = (rawService) => {
+    const actualUrl = publicServiceUrl(rawService?.service ?? rawService ?? {});
+    if (requireActualUrl && !actualUrl) {
+      throw new Error(`Render liefert fuer "${serviceName}" keine echte HTTPS-Service-URL; guessed URLs werden nicht verwendet.`);
+    }
+    return actualUrl ?? assumedUrl;
+  };
 
   if (dryRun) {
     // Kein API-Kontakt im Dry-Run — nur Request-Body zeigen.
@@ -226,6 +327,10 @@ async function upsertService({ serviceName, envLines, rootDir, healthCheckPath }
   let service = existing;
 
   if (existing) {
+    if (requireFreeService) {
+      const currentDetails = await apiFetch(`/services/${existing.id}`);
+      assertFreeRuntime(currentDetails);
+    }
     log(`Service "${serviceName}" existiert (${existing.id}) — setze ENV vollstaendig …`);
     const priorDeployIds = await deployIdsSnapshot(existing.id);
     await apiFetch(`/services/${existing.id}/env-vars`, {
@@ -239,7 +344,8 @@ async function upsertService({ serviceName, envLines, rootDir, healthCheckPath }
     // angenommene URL zurueck — Render vergibt Suffixe (z. B. "-hmlc"), wenn
     // der Name bereits vergeben ist. Immer die ECHTE serviceDetails.url nutzen.
     const serviceById = await apiFetch(`/services/${existing.id}`);
-    let publicUrl = publicServiceUrl(serviceById?.service ?? serviceById ?? {}) ?? assumedUrl;
+    if (requireFreeService) assertFreeRuntime(serviceById);
+    const publicUrl = resolveUrl(serviceById);
     log(`Oeffentliche URL: ${publicUrl}`);
     return { service: existing, publicUrl };
   }
@@ -257,9 +363,8 @@ async function upsertService({ serviceName, envLines, rootDir, healthCheckPath }
   if (liveDeploy) log(`Deploy ${liveDeploy.id ?? ""} live.`);
 
   const serviceById = await apiFetch(`/services/${service.id}`);
-  let publicUrl = publicServiceUrl(
-    serviceById?.service ?? serviceById ?? {},
-  ) ?? assumedUrl;
+  if (requireFreeService) assertFreeRuntime(serviceById);
+  const publicUrl = resolveUrl(serviceById);
   log(`Oeffentliche URL: ${publicUrl}`);
   return { service, publicUrl };
 }
@@ -269,7 +374,7 @@ async function upsertService({ serviceName, envLines, rootDir, healthCheckPath }
  * deployApp() und deployCustomDomain(). APP_ALLOWED_ORIGINS umfasst immer
  * Basis-URL, Custom Domain, www, localhost-Varianten und Capacitor.
  */
-function makeAppEnvBuilder(databaseUrl) {
+function makeAppEnvBuilder(databaseUrl, backendPublicUrl = "") {
   const jwtSecret = env("JWT_SECRET", randomUUID().replace(/-/g, ""));
 
   const workspaceServiceUrl = env("WORKSPACE_SERVICE_URL", "");
@@ -277,6 +382,9 @@ function makeAppEnvBuilder(databaseUrl) {
   const workspaceExtra = [];
   if (workspaceServiceUrl) workspaceExtra.push(`WORKSPACE_SERVICE_URL=${workspaceServiceUrl}`);
   if (workspaceServiceToken) workspaceExtra.push(`WORKSPACE_SERVICE_TOKEN=${workspaceServiceToken}`);
+  const backendExtra = backendPublicUrl
+    ? [`EXPO_PUBLIC_CYBERSARAH_BACKEND_URL=${backendPublicUrl}`]
+    : [];
 
   // Sprint 367: Publishing-Tokens via GitHub Secrets — nur gesetzt, wenn das
   // Secret existiert (Modus-Aufloesung laesst Plattformen ohne Token im
@@ -369,7 +477,7 @@ function makeAppEnvBuilder(databaseUrl) {
       stripePriceLookupKey: env("STRIPE_PRICE_LOOKUP_KEY"),
       stripeProductId: env("STRIPE_PRICE_ID"),
       trustProxy: env("TRUST_PROXY", "1"),
-      extra: [...workspaceExtra, ...aiProviderExtra, ...integrationExtra, ...publishingExtra],
+      extra: [...workspaceExtra, ...aiProviderExtra, ...integrationExtra, ...publishingExtra, ...backendExtra],
     });
 }
 
@@ -426,10 +534,17 @@ async function deployApp() {
     process.exit(2);
   }
 
-  const initialPublicUrl =
-    configuredPublicUrl || `https://${serviceName}.onrender.com`;
+  let initialPublicUrl = configuredPublicUrl || `https://${serviceName}.onrender.com`;
+  if (!dryRun && !configuredPublicUrl) {
+    const existingApp = findServiceByName(await listServices(), serviceName);
+    if (existingApp?.id) {
+      const details = await apiFetch(`/services/${existingApp.id}`);
+      initialPublicUrl = publicServiceUrl(details?.service ?? details ?? {}) ?? initialPublicUrl;
+    }
+  }
 
-  const buildEnv = makeAppEnvBuilder(dbCheck.url);
+  let backend = await deployBackend(initialPublicUrl, dbCheck.url);
+  const buildEnv = makeAppEnvBuilder(dbCheck.url, backend.publicUrl);
 
   const { service, publicUrl } = await upsertService({
     serviceName,
@@ -456,6 +571,11 @@ async function deployApp() {
   const verifiedPublicUrl = configuredPublicUrl || publicUrl;
 
   await verifyPublic(verifiedPublicUrl, "/api/health");
+  if (!configuredPublicUrl && verifiedPublicUrl !== initialPublicUrl) {
+    backend = await deployBackend(verifiedPublicUrl, dbCheck.url);
+  }
+  await verifyBackendAuth(backend.publicUrl);
+  writeActionOutput("backend_public_url", backend.publicUrl);
   // The HTTP health response might be from a stale revision. Compare the exact
   // latest Render deploy commit against GitHub Actions' checked-out SHA.
   const expectedSha = env("GITHUB_SHA", "");

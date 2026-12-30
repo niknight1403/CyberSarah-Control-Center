@@ -8,6 +8,11 @@ RUN npm ci
 
 COPY . .
 
+# Render exposes service environment variables as Docker build args. This one
+# is public by design and is embedded by Expo during the static web export.
+ARG EXPO_PUBLIC_CYBERSARAH_BACKEND_URL
+ENV EXPO_PUBLIC_CYBERSARAH_BACKEND_URL=${EXPO_PUBLIC_CYBERSARAH_BACKEND_URL}
+
 RUN npm run build
 
 # Statischer Expo-Web-Export fuer die kombinierte Web+API-Auslieferung.
@@ -92,7 +97,6 @@ EXPOSE 8000
 # CMD ["node", "dist/index.js"]
 
 CMD ["sh", "-c", "MIGRATION_PREFLIGHT_VERIFIED=1 node scripts/run-drizzle-migrations.mjs && node dist/index.js"]
-
 
 
 

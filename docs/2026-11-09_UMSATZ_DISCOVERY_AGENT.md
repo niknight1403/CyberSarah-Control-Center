@@ -83,7 +83,7 @@ ausdruecklich, wo Automatik **nicht** sinnvoll ist. Details und Regeln:
 
 | Lauf | Trigger | Status |
 | --- | --- | --- |
-| Control-Center (Dachlauf) | Cron `17 */2 * * *` + nach jedem Deploy | aktiv |
+| Control-Center (Dachlauf) | taeglich 06:17 UTC (`17 6 * * *`) + nach jedem Deploy | aktiv |
 | Hub-Entwuerfe | Kind des Dachlaufs | aktiv |
 | Umsatz-Discovery | Kind des Dachlaufs | aktiv |
 | Revenue-Loop | Cron `40 5 * * *` | aktiv |

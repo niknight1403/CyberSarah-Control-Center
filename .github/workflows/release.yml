@@ -7,32 +7,48 @@ on:
   release:
     types: [published]
   workflow_dispatch:
-    inputs:
-      release_status:
-        description: "Release-Status"
-        required: false
-        default: "started"
-        type: choice
-        options: [started, passed, failed, cancelled]
 
 permissions:
   contents: read
 
 jobs:
-  release-audit:
+  validate-release:
+    name: Validate release commit
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: TypeScript validation
+        run: npm run check
+      - name: Test suite
+        run: npm test
+      - name: Production server build
+        run: npm run build
 
-      - name: Write release status to summary
+  release-audit:
+    name: Write validated release status
+    needs: validate-release
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Write validation status to summary
         env:
-          RELEASE_STATUS: ${{ github.event_name == 'push' && 'passed' || github.event_name == 'release' && 'passed' || inputs.release_status }}
+          VALIDATION_RESULT: ${{ needs.validate-release.result }}
         run: |
+          if [ "$VALIDATION_RESULT" = "success" ]; then
+            RELEASE_STATUS=passed
+          else
+            RELEASE_STATUS=failed
+          fi
           {
             echo "## CyberSarah Control Center Release"
             echo ""
@@ -40,4 +56,9 @@ jobs:
             echo "- Version: \`${{ github.ref_name }}\`"
             echo "- Repository: \`${GITHUB_REPOSITORY}\`"
             echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Validation job: \`${VALIDATION_RESULT}\`"
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$VALIDATION_RESULT" != "success" ]; then
+            echo "Release validation did not pass." >&2
+            exit 1
+          fi

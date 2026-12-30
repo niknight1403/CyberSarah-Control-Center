@@ -45,11 +45,15 @@ export type UseAgentLoopStreamResult = {
 
 const MAX_TRAIL = 60;
 
+function createXhr(): XMLHttpRequest {
+  return new XMLHttpRequest();
+}
+
 export function useAgentLoopStream(options: UseAgentLoopStreamOptions): UseAgentLoopStreamResult {
   const { sessionId, enabled = true } = options;
   const baseUrl = options.baseUrl ?? getApiBaseUrl();
   const getSessionToken = options.getSessionToken ?? Auth.getSessionToken;
-  const xhrFactory = options.xhrFactory ?? (() => new XMLHttpRequest());
+  const xhrFactory = options.xhrFactory ?? createXhr;
 
   const [connectionState, setConnectionState] = useState<AgentLoopConnectionState>("idle");
   const [events, setEvents] = useState<AgentLoopStreamEvent[]>([]);
@@ -62,6 +66,7 @@ export function useAgentLoopStream(options: UseAgentLoopStreamOptions): UseAgent
   const attemptRef = useRef(0);
   const lastEventIdRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
+  const openStreamRef = useRef<(() => Promise<void>) | null>(null);
 
   const ingestFrames = useCallback((frames: ReturnType<typeof parseSseChunk>["frames"]) => {
     const normalized = frames.map(normalizeAgentLoopFrame).filter((event): event is AgentLoopStreamEvent => event !== null);
@@ -130,7 +135,7 @@ export function useAgentLoopStream(options: UseAgentLoopStreamOptions): UseAgent
       setConnectionState((state) => (state === "idle" ? "idle" : "disconnected"));
       const delay = reconnectDelayMs(attemptRef.current);
       reconnectTimerRef.current = setTimeout(() => {
-        void openStream();
+        void openStreamRef.current?.();
       }, delay);
     };
 
@@ -150,6 +155,7 @@ export function useAgentLoopStream(options: UseAgentLoopStreamOptions): UseAgent
   }, [baseUrl, cleanup, getSessionToken, ingestFrames, sessionId, xhrFactory]);
 
   useEffect(() => {
+    openStreamRef.current = openStream;
     mountedRef.current = true;
     if (!enabled) {
       cleanup();

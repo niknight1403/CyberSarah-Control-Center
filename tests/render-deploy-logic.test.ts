@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildServiceCreateRequest,
   buildServiceEnv,
+  buildBackendEnv,
   buildWorkspaceEnv,
   pickFreshDeploy,
   envVarsFromLines,
@@ -10,6 +11,7 @@ import {
   publicServiceUrl,
   renderApiError,
   validateDatabaseUrl,
+  validateNeonDatabaseUrl,
   validateRenderApiKey,
   normalizePgCliSslSemantics,
   deployPgPoolConfig,
@@ -48,6 +50,11 @@ describe("render-deploy-logic: validateDatabaseUrl", () => {
     expect(validateDatabaseUrl("Das ist kein Connection-String").ok).toBe(false);
     expect(validateDatabaseUrl("postgresql://postgres@127.0.0.1:55432/postgres").ok).toBe(false);
     expect(validateDatabaseUrl("").ok).toBe(false);
+  });
+
+  it("erlaubt das Backend nur auf dem vorhandenen Neon-Host", () => {
+    expect(validateNeonDatabaseUrl("postgresql://u:p@ep-cool.eu-central-1.aws.neon.tech/db?sslmode=require").ok).toBe(true);
+    expect(validateNeonDatabaseUrl("postgresql://u:p@db.example.com/db").ok).toBe(false);
   });
 });
 
@@ -98,6 +105,23 @@ describe("render-deploy-logic: buildServiceEnv", () => {
     expect(() => buildServiceEnv({ ...base, jwtSecret: " " })).toThrow("Pflicht-ENV fehlt: JWT_SECRET");
     expect(() => buildServiceEnv({ ...base, metricsToken: "a\nb" })).toThrow("Zeilenumbrueche");
     expect(() => buildServiceEnv({ ...base, extra: ["kein-gleiches-zeichen"] })).toThrow("extra-ENV");
+  });
+});
+
+describe("render-deploy-logic: buildBackendEnv", () => {
+  it("uses the existing database, owner auth, and manual mode without paid AI keys", () => {
+    const lines = buildBackendEnv({
+      databaseUrl: "postgresql://u:p@ep-x.eu-central-1.aws.neon.tech/db?sslmode=require",
+      jwtSecret: "jwt-secret",
+      ownerOpenId: "owner-123",
+      allowedOrigins: "https://app.example.com",
+    });
+    expect(lines).toContain("NODE_ENV=production");
+    expect(lines).toContain("SUPERAGENT_MODE=manual");
+    expect(lines).toContain("JWT_SECRET=jwt-secret");
+    expect(lines).toContain("OWNER_OPEN_ID=owner-123");
+    expect(lines.find((line) => line.startsWith("OPENAI_API_KEY="))).toBeUndefined();
+    expect(() => buildBackendEnv({ databaseUrl: "", jwtSecret: "x", ownerOpenId: "y", allowedOrigins: "z" })).toThrow("DATABASE_URL");
   });
 });
 
@@ -162,6 +186,25 @@ describe("render-deploy-logic: buildServiceCreateRequest", () => {
     });
     expect(body.rootDir).toBe("workspace-service");
     expect(body.serviceDetails.healthCheckPath).toBe("/api/v1/health");
+  });
+
+  it("supports a Python Free service with explicit build and start commands", () => {
+    const body = buildServiceCreateRequest({
+      serviceName: "cybersarah-backend",
+      runtime: "python",
+      plan: "free",
+      buildCommand: "pip install -r backend/requirements.txt",
+      startCommand: "python -m backend --host 0.0.0.0 --port $PORT",
+    });
+    expect(body.serviceDetails).toEqual({
+      runtime: "python",
+      plan: "free",
+      region: "frankfurt",
+      envSpecificDetails: {
+        buildCommand: "pip install -r backend/requirements.txt",
+        startCommand: "python -m backend --host 0.0.0.0 --port $PORT",
+      },
+    });
   });
 
   it("validiert Namen, healthCheckPath und rootDir", () => {

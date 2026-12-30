@@ -73,7 +73,7 @@ describe("HTTP security middleware", () => {
     const next = vi.fn();
     const first = response();
     const second = response();
-    const request = { method: "GET", path: "/api/health", headers: {}, ip: "1.2.3.4" } as never;
+    const request = { method: "GET", path: "/api/agent/status", headers: {}, ip: "1.2.3.4" } as never;
     middleware(request, first as never, next);
     middleware(request, second as never, next);
     expect(next).toHaveBeenCalledOnce();
@@ -94,11 +94,28 @@ describe("HTTP security middleware", () => {
     }
     const apiFirst = response();
     const apiSecond = response();
-    const apiRequest = { method: "GET", path: "/api/health", headers: {}, ip: "5.5.5.5" } as never;
+    const apiRequest = { method: "GET", path: "/api/agent/status", headers: {}, ip: "5.5.5.5" } as never;
     middleware(apiRequest, apiFirst as never, next);
     middleware(apiRequest, apiSecond as never, next);
     expect(apiFirst.statusCode).toBe(200);
     expect(apiSecond.statusCode).toBe(429);
+  });
+
+  it("keeps the public health probe available even after the API budget is exhausted", () => {
+    vi.stubEnv("APP_ALLOWED_ORIGINS", "");
+    vi.stubEnv("RATE_LIMIT_MAX_REQUESTS", "1");
+    const middleware = createSecurityMiddleware();
+    const next = vi.fn();
+    const first = response();
+    const second = response();
+    const request = { method: "GET", path: "/api/health", headers: {}, ip: "7.7.7.7" } as never;
+
+    middleware(request, first as never, next);
+    middleware(request, second as never, next);
+
+    expect(next).toHaveBeenCalledTimes(2);
+    expect(first.statusCode).toBe(200);
+    expect(second.statusCode).toBe(200);
   });
 
   it("passes tRPC rate-limit rejections through as res.locals instead of raw JSON", () => {

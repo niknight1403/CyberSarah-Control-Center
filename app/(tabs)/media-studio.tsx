@@ -27,6 +27,7 @@ export default function MediaStudioScreen() {
   const active = useIsFocused();
   const styles = useMemo(() => createStyles(), []);
   const [text, setText] = useState("");
+  const [approved, setApproved] = useState(false);
   useFocusEffect(useCallback(() => {
     let cancelled = false;
     void AsyncStorage.getItem("cybersarah.commerce.media-handoff.v1").then(async script => {
@@ -42,7 +43,6 @@ export default function MediaStudioScreen() {
     return () => { cancelled = true; };
   }, []));
   const [voice, setVoice] = useState<TtsVoice>("de-DE-KatjaNeural");
-  const [approved, setApproved] = useState(false);
 
   const statusQuery = trpc.mediaPipeline.status.useQuery();
   const packsQuery = trpc.assetPacks.list.useQuery();

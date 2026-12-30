@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   boundedPageCount,boundedSyncDays,commissionCents,commissionProductSlug,
-  hashedBuyerEmail,ledgerOrderKey,minimalCommissionPayload,minimalIpnPayload,
+  hashedBuyerEmail,ipnRefundIdentity,ledgerOrderKey,minimalCommissionPayload,minimalIpnPayload,
   normalizeApiFailure,parseCommissionDate,safeProductUrl,shouldPollCommissions,
   transactionIdentity,validSha512Hex,netConversionDelta,
 } from "../lib/digistore24-ledger-logic";
@@ -31,6 +31,13 @@ describe("Digistore24 deterministic ledger and production gates (10 sprints)",()
     expect(long.length).toBeLessThanOrEqual(200);
     expect(long).not.toBe(ledgerOrderKey("api","y".repeat(300),"sale"));
   });
+  it("uses only stable refund/event IDs to distinguish same-order partial refunds",()=>{
+    expect(ipnRefundIdentity({event_id:" evt-1 "})).toBe("event_id:evt-1");
+    expect(ipnRefundIdentity({refund_id:"refund-2"})).toBe("refund_id:refund-2");
+    expect(ipnRefundIdentity({transaction_id:"refund-tx-3"})).toBe("transaction_id:refund-tx-3");
+    expect(ipnRefundIdentity({transaction_id:"refund-tx-4",event_id:"alternate-id"})).toBe("transaction_id:refund-tx-4");
+    expect(ipnRefundIdentity({event_id:"unknown"})).toBeNull();
+  });
   it("Sprint 4: bounds API sync days and pages for free-tier resilience",()=>{
     expect(boundedSyncDays(1000)).toBe(90);
     expect(boundedSyncDays(-20)).toBe(1);
@@ -51,10 +58,10 @@ describe("Digistore24 deterministic ledger and production gates (10 sprints)",()
     const safe=minimalCommissionPayload(record);
     expect(safe).toEqual({id:2,amount:"3.00",currency:"EUR"});
     const ipn=minimalIpnPayload({
-      order_id:"3",commission:"3.00",buyer_email:"alice@example.test",
+      order_id:"3",commission:"3.00",transaction_id:"refund-tx-3",event_id:"refund-event-3",buyer_email:"alice@example.test",
       bank_account:"DE000",sha_sign:"signature",
     });
-    expect(ipn).toEqual({order_id:"3",commission:"3.00"});
+    expect(ipn).toEqual({order_id:"3",commission:"3.00",transaction_id:"refund-tx-3",event_id:"refund-event-3"});
   });
   it("Sprint 7: uses a keyed customer hash, not a dictionary-guessable SHA",()=>{
     const a=hashedBuyerEmail(" USER@example.test ","secret-A");

@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHmac } from "node:crypto";
 import {
+  assertCheckoutPrice,
   getStripeMode,
   isStripeSubscriptionEvent,
   pickSubscriptionPriceId,
   resetResolvedPriceIdCache,
+  resolveTierPriceId,
   resolveSubscriptionPriceId,
   validateStripeSecretKey,
 } from "../server/billing";
@@ -65,11 +67,19 @@ describe("subscription price resolution", () => {
     active: boolean;
     type: string;
     interval: string | null;
+    amount: number;
+    currency: string;
+    product: string;
+    lookupKey: string;
   }> = {}) => ({
     id: over.id ?? "price_real",
     active: over.active ?? true,
     type: over.type ?? "recurring",
-    recurring: over.interval === null ? null : { interval: over.interval ?? "month" },
+    currency: over.currency ?? "eur",
+    unit_amount: over.amount ?? 1234,
+    product: over.product ?? "prod_expected",
+    lookup_key: over.lookupKey ?? null,
+    recurring: over.interval === null ? null : { interval: over.interval ?? "month", interval_count: 1, usage_type: "licensed" },
   });
 
   const fakeStripe = (
@@ -115,10 +125,66 @@ describe("subscription price resolution", () => {
     expect(stripe.prices.retrieve).toHaveBeenCalledWith("price_gueltig");
   });
 
+  it("weist falsch gebundene oder preislich abweichende konfigurierte Preisobjekte zurück", async () => {
+    vi.stubEnv("STRIPE_PRICE_ID", "price_erwartet");
+    vi.stubEnv("STRIPE_PRICE_AMOUNT_CENTS", "1234");
+    const wrongId = fakeStripe(async () => price({ id: "price_anders" }));
+    await expect(resolveSubscriptionPriceId(wrongId)).rejects.toThrow(/konnte nicht/);
+
+    resetResolvedPriceIdCache();
+    const wrongAmount = fakeStripe(async () => price({ id: "price_erwartet", amount: 5678 }));
+    await expect(resolveSubscriptionPriceId(wrongAmount)).rejects.toThrow(/konnte nicht/);
+  });
+
+  it("verwirft bei der Lookup-Auflösung Preisobjekte mit abweichendem Lookup-Key", async () => {
+    vi.stubEnv("STRIPE_PRICE_LOOKUP_KEY", "cybersarah-monthly");
+    const stripe = fakeStripe(rejects, [price({ id: "price_wrong_lookup", lookupKey: "other-monthly" })]);
+    await expect(resolveSubscriptionPriceId(stripe)).rejects.toThrow(/konnte nicht/);
+  });
+
+  it("verwirft bei der Produktauflösung Preise eines anderen Produkts", async () => {
+    vi.stubEnv("STRIPE_PRODUCT_MONATLICH", "prod_expected");
+    const stripe = fakeStripe(rejects, [price({ id: "price_wrong_product", product: "prod_other" })]);
+    await expect(resolveSubscriptionPriceId(stripe)).rejects.toThrow(/konnte nicht/);
+  });
+
+  it("validiert einen expliziten Tarifpreis vor seiner Verwendung für einen Checkout", async () => {
+    vi.stubEnv("STRIPE_PRICE_ID_PRO", "price_pro");
+    vi.stubEnv("STRIPE_PRICE_AMOUNT_CENTS_PRO", "1999");
+    const wrongAmount = fakeStripe(async () => price({ id: "price_pro", amount: 999 }));
+    await expect(resolveTierPriceId(wrongAmount, "pro")).rejects.toThrow(/Betrag/);
+    expect(wrongAmount.prices.retrieve).toHaveBeenCalledWith("price_pro");
+
+    const wrongCurrency = fakeStripe(async () => price({ id: "price_pro", amount: 1999, currency: "usd" }));
+    await expect(resolveTierPriceId(wrongCurrency, "pro")).rejects.toThrow(/Währung/);
+  });
+
+  it("prüft zusätzlich erwartete Produkt- und Lookup-Key-Bindungen", () => {
+    expect(() => assertCheckoutPrice(price({ id: "price_bound", product: "prod_other" }), {
+      id: "price_bound", productId: "prod_expected", type: "recurring",
+    })).toThrow(/Produkt/);
+    expect(() => assertCheckoutPrice(price({ id: "price_bound", lookupKey: "other-key" }), {
+      id: "price_bound", lookupKey: "expected-key", type: "recurring",
+    })).toThrow(/Lookup-Key/);
+    expect(() => assertCheckoutPrice(price({ id: "price_bound", currency: "usd" }), {
+      id: "price_bound", currency: "eur", type: "recurring",
+    })).toThrow(/Währung/);
+  });
+
+  it("verwirft einen Einmalpreis, dessen Betrag vom kanonischen Paketpreis abweicht", () => {
+    const tokenPrice = price({ id: "price_token_pack", type: "one_time", interval: null, amount: 499 });
+    expect(assertCheckoutPrice(tokenPrice, {
+      id: "price_token_pack", amountCents: 499, currency: "eur", type: "one_time",
+    }).unit_amount).toBe(499);
+    expect(() => assertCheckoutPrice(tokenPrice, {
+      id: "price_token_pack", amountCents: 1999, currency: "eur", type: "one_time",
+    })).toThrow(/Betrag/);
+  });
+
   it("faellt bei abgelehntem Preis auf STRIPE_PRODUCT_MONATLICH zurueck", async () => {
     vi.stubEnv("STRIPE_PRICE_ID", "price_DEINE_ECHTE_ID");
     vi.stubEnv("STRIPE_PRODUCT_MONATLICH", "prod_monatlich");
-    const stripe = fakeStripe(rejects, [price({ id: "price_aus_produkt" })]);
+    const stripe = fakeStripe(rejects, [price({ id: "price_aus_produkt", product: "prod_monatlich" })]);
     await expect(resolveSubscriptionPriceId(stripe)).resolves.toBe("price_aus_produkt");
     expect(stripe.prices.list).toHaveBeenCalledWith({
       product: "prod_monatlich",
@@ -129,7 +195,7 @@ describe("subscription price resolution", () => {
 
   it("loest einen stabilen Stripe-Lookup-Key autonom auf", async () => {
     vi.stubEnv("STRIPE_PRICE_LOOKUP_KEY", "cybersarah-monthly");
-    const stripe = fakeStripe(rejects, [price({ id: "price_lookup" })]);
+    const stripe = fakeStripe(rejects, [price({ id: "price_lookup", lookupKey: "cybersarah-monthly" })]);
     await expect(resolveSubscriptionPriceId(stripe)).resolves.toBe("price_lookup");
     expect(stripe.prices.list).toHaveBeenCalledWith({
       lookup_keys: ["cybersarah-monthly"],

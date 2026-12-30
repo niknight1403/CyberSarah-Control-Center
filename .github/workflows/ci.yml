@@ -196,3 +196,19 @@ jobs:
         env:
           AI_INFLUENZA_INTEGRATION_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/influenza_ci
         run: npx tsx scripts/test-ai-influenza-order-flow-postgres.ts
+
+  python-backend-tests:
+    name: Python Backend Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install Python dependencies
+        run: python -m pip install --disable-pip-version-check -r backend/requirements.txt
+      - name: Run backend and legacy API tests
+        run: python -m pytest -q tests/backend tests/test_api_server.py

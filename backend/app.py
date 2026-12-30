@@ -5,12 +5,14 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .auth import verify_owner_session
 from .cache import StateCache, cached_agent_status
 from .chat import MAX_PROMPT_CHARS, prune_messages, stream_chat_chunks
 from .config import Settings
@@ -42,10 +44,70 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     manager = ConnectionManager()
     app.state.websocket_manager = manager
     app.state.emergency_stop = EmergencyStop()
+    if settings.allowed_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(settings.allowed_origins),
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+            allow_headers=["Accept", "Authorization", "Content-Type", "Last-Event-ID"],
+        )
 
+    @app.middleware("http")
+    async def protect_api(request: Request, call_next):
+        path = request.url.path
+        if request.method == "OPTIONS" or path in {"/api/health", "/healthz"} or not path.startswith("/api/"):
+            return await call_next(request)
+        if not settings.auth_required:
+            return await call_next(request)
+        if not settings.auth_configured:
+            return JSONResponse(status_code=503, content={"detail": "Authentication is not configured"})
+        authorization = request.headers.get("authorization", "")
+        scheme, separator, token = authorization.partition(" ")
+        if (
+            scheme.lower() != "bearer"
+            or not separator
+            or not verify_owner_session(token.strip(), secret=settings.jwt_secret, owner_open_id=settings.owner_open_id)
+        ):
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Authentication required"},
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        return await call_next(request)
+
+    async def connect_authorized(websocket: WebSocket) -> bool:
+        if not settings.auth_required:
+            await manager.connect(websocket)
+            return True
+        if not settings.auth_configured:
+            await websocket.close(code=1013, reason="Authentication is not configured")
+            return False
+        offered = [part.strip() for part in websocket.headers.get("sec-websocket-protocol", "").split(",")]
+        authorization = websocket.headers.get("authorization", "")
+        scheme, separator, token = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not separator:
+            token = next((part[len("auth."):] for part in offered if part.startswith("auth.")), "")
+        if not verify_owner_session(token.strip(), secret=settings.jwt_secret, owner_open_id=settings.owner_open_id):
+            await websocket.close(code=4401, reason="Authentication required")
+            return False
+        await manager.connect(websocket, subprotocol="cybersarah" if "cybersarah" in offered else None)
+        return True
+
+    @app.get("/healthz", include_in_schema=False)
     @app.get("/api/health")
-    async def health() -> dict:
-        return {"ok": True, "database": True, "mode": settings.superagent_mode}
+    async def health() -> JSONResponse:
+        try:
+            async with app.state.engine.connect() as connection:
+                await connection.execute(text("SELECT 1"))
+        except SQLAlchemyError:
+            return JSONResponse(
+                status_code=503,
+                content={"ok": False, "database": False, "mode": settings.superagent_mode},
+            )
+        return JSONResponse(
+            content={"ok": True, "database": True, "mode": settings.superagent_mode}
+        )
 
     @app.post("/api/tasks", status_code=201)
     async def create_task(payload: dict):
@@ -241,7 +303,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.websocket("/ws/tasks")
     async def tasks_ws(websocket: WebSocket):
-        await manager.connect(websocket)
+        if not await connect_authorized(websocket):
+            return
         try:
             while True:
                 message = await websocket.receive_text()
@@ -255,7 +318,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.websocket("/ws/chat")
     async def chat_ws(websocket: WebSocket):
-        await manager.connect(websocket)
+        if not await connect_authorized(websocket):
+            return
         try:
             while True:
                 payload = await websocket.receive_json()

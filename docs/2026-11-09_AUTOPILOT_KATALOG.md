@@ -37,7 +37,7 @@ jetzt zusaetzlich als Ausloeser eingetragen.
 
 | Lauf | Trigger | Schreibt | Status |
 | --- | --- | --- | --- |
-| Control-Center (Dachlauf) | Cron `17 */2 * * *`, nach Push-Deploy, nach manuellem Render-Deploy | Scans, Experimente, Entwuerfe, Hub-Abdeckung, Discovery | aktiv |
+| Control-Center (Dachlauf) | taeglich 06:17 UTC (`17 6 * * *`), nach Push-Deploy, nach manuellem Render-Deploy | Scans, Experimente, Entwuerfe, Hub-Abdeckung, Discovery | aktiv |
 | Hub-Entwuerfe | Kind des Dachlaufs | pending-Entwuerfe je Loop-Stufe | aktiv |
 | Umsatz-Discovery | Kind des Dachlaufs | Ideen-Entwuerfe (max. 4 je Lauf) | aktiv |
 | Revenue-Loop | Cron `40 5 * * *` | Tagesreport + freigabepflichtige Aktionen | aktiv |
