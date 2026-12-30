@@ -43,6 +43,12 @@ jobs:
           LIMIT 10;
           SQL
           then
-            echo 'DATABASE_READ_UNAVAILABLE'
+            if grep -qiE 'certificate|SSL|TLS' "$error_file"; then echo 'DATABASE_FAILURE_TLS'
+            elif grep -qiE 'password authentication|no pg_hba|authentication failed|role .* does not exist' "$error_file"; then echo 'DATABASE_FAILURE_AUTH'
+            elif grep -qiE 'could not translate|connection refused|timed out|network is unreachable|server closed the connection|name or service not known' "$error_file"; then echo 'DATABASE_FAILURE_NETWORK'
+            elif grep -qiE 'relation .* does not exist|column .* does not exist' "$error_file"; then echo 'DATABASE_FAILURE_SCHEMA'
+            elif grep -qiE 'permission denied|read.only transaction' "$error_file"; then echo 'DATABASE_FAILURE_PERMISSION'
+            elif grep -qiE 'invalid .*option|invalid .*value|invalid connection' "$error_file"; then echo 'DATABASE_FAILURE_CONFIGURATION'
+            else echo 'DATABASE_FAILURE_OTHER'; fi
             exit 1
           fi
