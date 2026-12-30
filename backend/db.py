@@ -25,11 +25,16 @@ def _normalize_database_url(database_url: str) -> str:
         url = url.set(drivername="postgresql+asyncpg")
 
     if url.get_backend_name() != "sqlite":
-        # Neon sometimes includes libpq's channel_binding option. asyncpg
-        # forwards unknown DSN options as server settings, where Postgres
-        # rejects them; SSL itself remains enforced by sslmode=require.
-        if url.get_driver_name() == "asyncpg" and "channel_binding" in url.query:
-            url = url.difference_update_query(["channel_binding"])
+        if url.get_driver_name() == "asyncpg":
+            # SQLAlchemy forwards URL query keys as asyncpg.connect kwargs.
+            # asyncpg accepts ssl=require but not sslmode/channel_binding kwargs.
+            query = dict(url.query)
+            sslmode = query.pop("sslmode", None)
+            if sslmode is not None:
+                query.setdefault("ssl", sslmode)
+            query.pop("channel_binding", None)
+            if query != dict(url.query):
+                url = url.set(query=query)
         return url.render_as_string(hide_password=False)
 
     db_name = url.database

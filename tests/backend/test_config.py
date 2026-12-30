@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend.config import Settings
 from backend.db import _normalize_database_url
@@ -49,14 +50,25 @@ def test_normalizes_render_postgres_url_for_asyncpg() -> None:
     )
 
 
-def test_neon_ssl_url_keeps_tls_and_drops_unsupported_channel_binding() -> None:
+def test_neon_ssl_url_uses_asyncpg_ssl_argument_and_drops_unsupported_channel_binding() -> None:
     normalized = _normalize_database_url(
         "postgresql://user:pass@ep-cool.eu-central-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require"
     )
 
     assert normalized.startswith("postgresql+asyncpg://")
-    assert "sslmode=require" in normalized
+    assert "ssl=require" in normalized
+    assert "sslmode" not in normalized
     assert "channel_binding" not in normalized
+
+    engine = create_async_engine(normalized)
+    try:
+        _, connect_kwargs = engine.sync_engine.dialect.create_connect_args(engine.sync_engine.url)
+    finally:
+        engine.sync_engine.dispose()
+
+    assert connect_kwargs["ssl"] == "require"
+    assert "sslmode" not in connect_kwargs
+    assert "channel_binding" not in connect_kwargs
 
 
 def test_backend_models_are_isolated_from_shared_public_tables() -> None:
