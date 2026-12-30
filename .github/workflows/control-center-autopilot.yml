@@ -37,7 +37,12 @@ jobs:
           case "$BASE_URL" in https://*) ;; *) echo "::error::RENDER_PUBLIC_URL muss HTTPS sein"; exit 1;; esac
           body_file="$(mktemp)"
           trap 'rm -f "$body_file"' EXIT
-          http_code="$(curl --silent --show-error --max-time 180             --output "$body_file" --write-out '%{http_code}' --request POST             --header "Authorization: Bearer $TOKEN"             "${BASE_URL%/}/api/cron/control-center-autopilot")"
+          # The endpoint runs multiple sequential stages. Give the single POST up to 7 minutes within the 8-minute job budget.
+          # A server-side run may continue after a client timeout, so never add automatic POST retries here.
+          http_code="$(curl --silent --show-error --max-time 420 \
+            --output "$body_file" --write-out '%{http_code}' --request POST \
+            --header "Authorization: Bearer $TOKEN" \
+            "${BASE_URL%/}/api/cron/control-center-autopilot")"
           # Never echo raw response bodies: they may include internal revenue or customer data.
           #
           # 200 = Lauf vollstaendig durch, 207 = Lauf durch, aber Punkte warten
