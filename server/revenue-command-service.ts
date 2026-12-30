@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { Pool, type QueryResultRow } from "pg";
 import Stripe from "stripe";
 import { stripSslModeParam } from "../lib/db-ssl-logic";
+import { safeRevenueDatabaseErrorCode } from "../lib/revenue-os-logic";
 
 let pool: Pool | undefined;
 let poolUrl: string | undefined;
@@ -14,7 +15,7 @@ export function isRevenuePoolConnectionFailure(error: unknown): boolean {
       ? String((error as { code?: unknown }).code ?? "")
       : "";
   return (
-    ["ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "57P01", "57P02", "57P03"].includes(code) ||
+    ["ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH", "EAI_AGAIN", "57P01", "57P02", "57P03"].includes(code) ||
     /connection terminated unexpectedly|connection terminated|server closed the connection|socket hang up|read econnreset/i.test(message)
   );
 }
@@ -47,10 +48,7 @@ function database(): Pool {
       keepAliveInitialDelayMillis: 10_000,
     });
     createdPool.on("error", (error) => {
-      console.warn(
-        "[Revenue-DB] Idle-Client-Verbindung verloren; Pool wird beim naechsten Zugriff neu aufgebaut:",
-        error instanceof Error ? error.message : String(error),
-      );
+      console.warn(`[Revenue-DB] Idle-Client-Verbindung verloren code=${safeRevenueDatabaseErrorCode(error)}`);
       retireRevenuePool(createdPool);
     });
     pool = createdPool;
@@ -71,7 +69,7 @@ export async function revenueRows<T extends QueryResultRow>(sql: string): Promis
     if (isRevenuePoolConnectionFailure(error)) {
       retireRevenuePool(activePool);
     }
-    console.warn("Revenue-Datenabfrage fehlgeschlagen", error instanceof Error ? error.name : "unbekannt");
+    console.warn(`Revenue-Datenabfrage fehlgeschlagen code=${safeRevenueDatabaseErrorCode(error)}`);
     throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Revenue-Datenquelle ist nicht erreichbar oder ihr Schema fehlt." });
   }
 }
@@ -145,16 +143,16 @@ export async function saasOverview() {
   let checkoutStatus: "ready" | "not-configured" | "unavailable" = "not-configured";
   const key = process.env.STRIPE_SECRET_KEY;
   if (key) {
-    const stripe = new Stripe(key);
+    const stripe = new Stripe(key, { timeout: 5_000, maxNetworkRetries: 0 });
     try {
       const products = await stripe.products.list({ active: true, limit: 100 });
       stripeProducts = products.data.map(({ id, name, active }) => ({ id, name, active }));
       stripeStatus = "ready";
     } catch { stripeStatus = "unavailable"; }
     try {
-      const sessions = await stripe.checkout.sessions.list({ created: { gte: Math.floor(Date.now() / 1000) - 30 * 86400 }, limit: 100 }).autoPagingToArray({ limit: 1000 });
-      const completed = sessions.filter(item => item.status === "complete").length;
-      checkout = { started: sessions.length, completed, successRate: sessions.length ? completed / sessions.length * 100 : null, capped: sessions.length === 1000 };
+      const sessions = await stripe.checkout.sessions.list({ created: { gte: Math.floor(Date.now() / 1000) - 30 * 86400 }, limit: 100 });
+      const completed = sessions.data.filter(item => item.status === "complete").length;
+      checkout = { started: sessions.data.length, completed, successRate: sessions.data.length ? completed / sessions.data.length * 100 : null, capped: sessions.has_more };
       checkoutStatus = "ready";
     } catch { checkoutStatus = "unavailable"; }
   }

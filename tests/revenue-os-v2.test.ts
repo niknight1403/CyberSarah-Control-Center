@@ -4,6 +4,7 @@ import {
   evaluateCommercial, optimizeGrowthPortfolio, planContentFactory, profitGuard, summarizeAttribution,
 } from "../lib/revenue-os-v2-logic";
 import {
+  allProviderCircuitsUnavailable, countUnavailableProviderCircuits,
   providerCircuitAllows, providerCircuitSnapshot, recordProviderCircuitFailure,
   recordProviderCircuitSuccess, resetProviderCircuits, CIRCUIT_OPEN_MS,
 } from "../lib/provider-circuit-breaker-logic";
@@ -80,5 +81,30 @@ describe("provider circuit breaker",()=>{
     recordProviderCircuitFailure("groq",429,50,1000);
     recordProviderCircuitSuccess("groq",40);
     expect(providerCircuitSnapshot()[0]).toMatchObject({state:"CLOSED",failures:0});
+  });
+  it("reports an expired OPEN circuit as eligible without reserving its probe",()=>{
+    recordProviderCircuitFailure("gemini",429,120,1000);
+    recordProviderCircuitFailure("gemini",429,120,1000);
+    recordProviderCircuitFailure("gemini",429,120,1000);
+    const ready=providerCircuitSnapshot(1000+CIRCUIT_OPEN_MS);
+    expect(ready[0]).toMatchObject({state:"OPEN",canAttempt:true});
+    expect(countUnavailableProviderCircuits(ready)).toBe(0);
+    expect(allProviderCircuitsUnavailable(ready)).toBe(false);
+    expect(providerCircuitAllows("gemini",1000+CIRCUIT_OPEN_MS)).toBe(true);
+    expect(providerCircuitSnapshot(1000+CIRCUIT_OPEN_MS)[0].state).toBe("HALF_OPEN");
+  });
+  it("counts cooling and already-reserved HALF_OPEN circuits as unavailable",()=>{
+    for(const source of ["cooling","probe"]){
+      const openedAt=source==="cooling"?2001:2000;
+      recordProviderCircuitFailure(source,429,120,openedAt);
+      recordProviderCircuitFailure(source,429,120,openedAt);
+      recordProviderCircuitFailure(source,429,120,openedAt);
+    }
+    expect(providerCircuitAllows("probe",2000+CIRCUIT_OPEN_MS)).toBe(true);
+    const current=providerCircuitSnapshot(2000+CIRCUIT_OPEN_MS);
+    expect(current.find(item=>item.source==="cooling")?.state).toBe("OPEN");
+    expect(current.find(item=>item.source==="probe")?.state).toBe("HALF_OPEN");
+    expect(countUnavailableProviderCircuits(current)).toBe(2);
+    expect(allProviderCircuitsUnavailable(current)).toBe(true);
   });
 });

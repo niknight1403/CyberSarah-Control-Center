@@ -8,6 +8,7 @@ export type ProviderCircuit = {
   lastLatencyMs: number | null;
   lastStatus: number | null;
 };
+export type ProviderCircuitSnapshot = ProviderCircuit & { canAttempt: boolean };
 
 const circuits = new Map<string, ProviderCircuit>();
 export const CIRCUIT_FAILURE_THRESHOLD = 3;
@@ -59,8 +60,18 @@ export function recordProviderCircuitFailure(source: string, status: number | nu
   });
 }
 
-export function providerCircuitSnapshot(_now = Date.now()): ProviderCircuit[] {
-  return [...circuits.values()].sort((a, b) => a.source.localeCompare(b.source));
+export function providerCircuitSnapshot(now = Date.now()): ProviderCircuitSnapshot[] {
+  return [...circuits.values()]
+    .sort((a, b) => a.source.localeCompare(b.source))
+    .map((circuit) => ({ ...circuit, canAttempt: providerCircuitCanAttempt(circuit.source, now) }));
+}
+
+export function countUnavailableProviderCircuits(circuits: readonly ProviderCircuitSnapshot[]): number {
+  return circuits.filter((circuit) => !circuit.canAttempt).length;
+}
+
+export function allProviderCircuitsUnavailable(circuits: readonly ProviderCircuitSnapshot[]): boolean {
+  return circuits.length > 0 && circuits.every((circuit) => !circuit.canAttempt);
 }
 
 export function resetProviderCircuits(source?: string): void {
