@@ -15,6 +15,7 @@
  */
 import { Client } from "pg";
 import { stripSslModeParam } from "../lib/db-ssl-logic";
+import { safeRevenueDatabaseErrorCode } from "../lib/revenue-os-logic";
 
 import {
   buildRevenueOsSnapshot,
@@ -40,6 +41,7 @@ async function getRevenueOsClient(): Promise<Client | null> {
     // SSL-Semantik liegt allein hier (siehe lib/db-ssl-logic.ts).
     connectionString: stripSslModeParam(url),
     ssl: url.includes("localhost") || url.includes("127.0.0.1") ? undefined : { rejectUnauthorized: false },
+    connectionTimeoutMillis: 5_000,
     statement_timeout: 5_000,
     query_timeout: 5_000,
   });
@@ -90,8 +92,8 @@ export async function fetchRevenueOsSnapshot(): Promise<RevenueOsSnapshot> {
     return buildRevenueOsSnapshot(results);
   } catch (error) {
     await resetRevenueOsClient();
-    const message = error instanceof Error ? error.message.slice(0, 200) : "Revenue-OS-Lesefehler.";
-    console.warn(`[DataHub] Revenue-OS-Snapshot fehlgeschlagen: ${message}`);
+    const message = error instanceof Error ? error.message : "Revenue-OS-Lesefehler.";
+    console.warn(`[DataHub] Revenue-OS-Snapshot fehlgeschlagen code=${safeRevenueDatabaseErrorCode(error)}`);
     return { status: "error", error: describeRevenueOsError(message) };
   }
 }

@@ -154,6 +154,24 @@ function formatEur(value: number): string {
   return `${value.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 }
 
+const SAFE_REVENUE_DB_ERROR_CODES = new Set([
+  "08000", "08001", "08003", "08004", "08006", "08007", "08P01",
+  "28P01", "3D000", "42501", "53300", "57P01", "57P02", "57P03",
+  "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH", "EAI_AGAIN",
+]);
+
+/** Returns only a small allowlisted diagnostic code; never logs driver messages or connection details. */
+export function safeRevenueDatabaseErrorCode(error: unknown): string {
+  const code = error && typeof error === "object" && "code" in error
+    ? String((error as { code?: unknown }).code ?? "").toUpperCase()
+    : "";
+  if (SAFE_REVENUE_DB_ERROR_CODES.has(code)) return code;
+  const message = error instanceof Error ? error.message.toLowerCase() : "";
+  if (/timeout|timed out/.test(message)) return "TIMEOUT";
+  if (/connection terminated|server closed the connection/.test(message)) return "CONNECTION_TERMINATED";
+  return "UNKNOWN";
+}
+
 /**
  * Formatiert den Snapshot als kompakte, ehrliche Modell-Antwort — inklusive
  * der beiden Nicht-ok-Zustaende mit klarer Handlungsanweisung.

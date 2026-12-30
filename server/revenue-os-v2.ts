@@ -6,7 +6,7 @@ import { runControlCenterAutopilot } from "./control-center-autopilot";
 import { fetchTrendSignals } from "./trend-revenue-bridge";
 import { draftQueue, revenueAttributionEvents, revenueCostEvents, revenueExperiments, revenueJobs, revenueOffers } from "../drizzle/schema";
 import { INFLUENCER_PERSONAS } from "../lib/influencer-persona-logic";
-import { providerCircuitSnapshot } from "../lib/provider-circuit-breaker-logic";
+import { allProviderCircuitsUnavailable, providerCircuitSnapshot } from "../lib/provider-circuit-breaker-logic";
 import {
   allocatePersonaBudget, buildOneClickBusinessBrief, decideExperiment, deriveSystemState, evaluateCommercial, optimizeGrowthPortfolio, planContentFactory,
   profitGuard, summarizeAttribution, type AttributionEvent, type PersonaMetric,
@@ -98,12 +98,12 @@ export async function revenueOsV2Overview(){
   const deferredJobs=jobs.filter(j=>j.status==="deferred");
   const circuits=providerCircuitSnapshot();
   const measurable=Object.values(snapshot).some(value=>value!==null);
-  const allCircuitsOpen=circuits.length>0&&circuits.every(item=>item.state==="OPEN");
+  const allCircuitsOpen=allProviderCircuitsUnavailable(circuits);
   const system=deriveSystemState([
     {name:"database",required:true,ok:true},
     {name:"revenue-data",required:true,ok:measurable,detail:measurable?undefined:"Keine messbare Revenue-Datenquelle erreichbar"},
     {name:"autopilot-jobs",required:true,ok:blockedJobs.length===0,detail:blockedJobs[0]?.lastError??undefined},
-    {name:"provider-capacity",required:true,ok:deferredJobs.length===0&&!allCircuitsOpen,deferred:deferredJobs.length>0||allCircuitsOpen,detail:allCircuitsOpen?"Alle Provider-Circuits offen":deferredJobs.length?"Provider-Limit aktiv":undefined},
+    {name:"provider-capacity",required:true,ok:deferredJobs.length===0&&!allCircuitsOpen,deferred:deferredJobs.length>0||allCircuitsOpen,detail:allCircuitsOpen?"Alle Provider-Circuits aktuell nicht anfragbar":deferredJobs.length?"Provider-Limit aktiv":undefined},
   ]);
   const revenueCents=attribution.revenueCents+Math.round((snapshot.mrrEur??0)*100);
   const cost=(category:string)=>costs.filter(e=>e.category===category).reduce((sum,e)=>sum+Math.max(0,e.amountCents),0);

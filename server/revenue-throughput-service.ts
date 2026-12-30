@@ -1,6 +1,6 @@
 import {desc} from "drizzle-orm";
 import {revenueDailyStats} from "../drizzle/schema";
-import {providerCircuitSnapshot} from "../lib/provider-circuit-breaker-logic";
+import {countUnavailableProviderCircuits,providerCircuitSnapshot} from "../lib/provider-circuit-breaker-logic";
 import {resolveDigistore24IpnSecret} from "../lib/digistore24-ipn-config";
 import {buildRevenueThroughputSnapshot} from "../lib/revenue-throughput-logic";
 import {getDb} from "./db";
@@ -60,7 +60,7 @@ export async function revenueThroughputOverview(){
       digistoreIpnConfigured:Boolean(resolveDigistore24IpnSecret()),
       digistoreApiConfigured:Boolean(process.env.DIGISTORE24_API_KEY?.trim()),
       databaseReady,
-      providerCircuitsOpen:circuits.filter(item=>item.state==="OPEN").length,
+      providerCircuitsOpen:countUnavailableProviderCircuits(circuits),
       providerCircuitsTotal:circuits.length,
       stripeWebhookConsecutiveFailures:webhookRuntime.stripe.consecutiveFailures,
       digistoreWebhookConsecutiveFailures:webhookRuntime.digistore24.consecutiveFailures,
