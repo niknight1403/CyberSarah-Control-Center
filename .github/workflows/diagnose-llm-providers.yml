@@ -48,7 +48,10 @@ jobs:
             elif grep -qiE 'could not translate|connection refused|timed out|network is unreachable|server closed the connection|name or service not known' "$error_file"; then echo 'DATABASE_FAILURE_NETWORK'
             elif grep -qiE 'relation .* does not exist|column .* does not exist' "$error_file"; then echo 'DATABASE_FAILURE_SCHEMA'
             elif grep -qiE 'permission denied|read.only transaction' "$error_file"; then echo 'DATABASE_FAILURE_PERMISSION'
-            elif grep -qiE 'invalid .*option|invalid .*value|invalid connection' "$error_file"; then echo 'DATABASE_FAILURE_CONFIGURATION'
+            elif grep -qiE 'invalid .*option|invalid .*value|invalid connection|invalid URI' "$error_file"; then echo 'DATABASE_FAILURE_CONFIGURATION'
             else echo 'DATABASE_FAILURE_OTHER'; fi
+            for item in 'invalid URI query parameter' 'invalid URI' 'missing.*connection' 'does not exist' 'too many connections' 'quota' 'exceeded' 'connection.*failed' 'FATAL:' 'ERROR:' 'timeout' 'psql: error:'; do
+              if grep -qiE "$item" "$error_file"; then printf 'DATABASE_ERROR_SIGNAL: %s\n' "$item"; fi
+            done
             exit 1
           fi
