@@ -47,6 +47,8 @@ jobs:
       - name: Studio, registry and publishing safety tests
         run: npx --no-install vitest run tests/studio-finished-media.test.ts tests/studio-post-pack.test.ts tests/studio-publishing.test.ts tests/creator-capability-registry.test.ts tests/publishing-queue-logic.test.ts
       - name: Build web and the Android wrapper
+        env:
+          EXPO_PUBLIC_CYBERSARAH_BACKEND_URL: ${{ vars.CYBERSARAH_BACKEND_URL || 'https://cybersarah-backend.onrender.com' }}
         run: |
           npx --no-install expo export --platform web --max-workers 2 --output-dir web-dist
           npx --no-install cap sync android

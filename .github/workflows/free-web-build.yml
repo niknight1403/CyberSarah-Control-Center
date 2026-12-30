@@ -46,6 +46,7 @@ jobs:
       - name: Export web client
         env:
           EXPO_PUBLIC_API_BASE_URL: https://cybersarah-control-center-hmlc.onrender.com
+          EXPO_PUBLIC_CYBERSARAH_BACKEND_URL: ${{ vars.CYBERSARAH_BACKEND_URL || 'https://cybersarah-backend.onrender.com' }}
           EXPO_PUBLIC_APP_VARIANT: admin
           EXPO_USE_METRO_WORKSPACE_ROOT: '1'
         run: npx expo export -p web --output-dir web-dist

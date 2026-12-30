@@ -9,7 +9,7 @@ on:
     workflows: ["Render Deploy", "CyberSarah Deploy & Sync Secrets"]
     types: [completed]
   schedule:
-    - cron: "17 */2 * * *"
+    - cron: "17 6 * * *"
   workflow_dispatch: {}
 
 permissions:

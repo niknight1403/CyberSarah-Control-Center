@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: 'Was soll deployt werden?'
+        description: 'Was soll deployt werden? (app = App + kostenloses FastAPI-Backend)'
         type: choice
         options:
           - app
@@ -30,6 +30,9 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
     steps:
       - name: Repository auschecken
         uses: actions/checkout@v7
@@ -78,6 +81,7 @@ jobs:
         run: node scripts/digistore24-deploy-guard.mjs
 
       - name: Auf Render deployen (App, Migrationen + Health-Check)
+        id: app-deploy
         if: github.event_name == 'push' || inputs.target == 'app'
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
@@ -158,6 +162,15 @@ jobs:
         run: |
           node scripts/production-schema-preflight.mjs
           node scripts/render-deploy.mjs --migrate
+
+      - name: Backend-URL fuer spaetere Mobile- und Web-Builds speichern
+        if: inputs.target == 'app'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BACKEND_URL: ${{ steps.app-deploy.outputs.backend_public_url }}
+        run: |
+          test -n "$BACKEND_URL" || { echo "Backend-URL aus dem Deploy fehlt"; exit 1; }
+          gh variable set CYBERSARAH_BACKEND_URL --repo "$GITHUB_REPOSITORY" --body "$BACKEND_URL"
 
       - name: Workspace-Service auf Render deployen (Port 8787)
         if: inputs.target == 'workspace'

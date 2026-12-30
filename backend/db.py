@@ -25,6 +25,11 @@ def _normalize_database_url(database_url: str) -> str:
         url = url.set(drivername="postgresql+asyncpg")
 
     if url.get_backend_name() != "sqlite":
+        # Neon sometimes includes libpq's channel_binding option. asyncpg
+        # forwards unknown DSN options as server settings, where Postgres
+        # rejects them; SSL itself remains enforced by sslmode=require.
+        if url.get_driver_name() == "asyncpg" and "channel_binding" in url.query:
+            url = url.difference_update_query(["channel_binding"])
         return url.render_as_string(hide_password=False)
 
     db_name = url.database
@@ -42,6 +47,15 @@ def _normalize_database_url(database_url: str) -> str:
 
 def build_engine(settings: Settings):
     database_url = _normalize_database_url(settings.database_url)
+    if not database_url.startswith("sqlite"):
+        return create_async_engine(
+            database_url,
+            echo=False,
+            future=True,
+            pool_size=2,
+            max_overflow=0,
+            pool_pre_ping=True,
+        )
     return create_async_engine(database_url, echo=False, future=True)
 
 

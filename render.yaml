@@ -6,10 +6,10 @@
 # sie einmalig über das Render-Dashboard anwenden (New → Blueprint),
 # wobei die `sync: false`-Werte dort abgefragt werden.
 #
-# Haupt-App und Workspace nutzen Render Free (Schlaf nach 15 Min. Inaktivität).
-# Das FastAPI-Backend ist für Dauerbetrieb auf 1c-2g (kostenpflichtig) ausgelegt;
-# vor seiner Provisionierung ist die Kostenfreigabe des Owners erforderlich.
-# Die Datenbank nutzt den Render-Free-Plan mit den dort dokumentierten Limits.
+# Haupt-App, Workspace und FastAPI-Backend nutzen Render Free (Schlaf nach 15 Min.).
+# Das Backend verwendet die bereits konfigurierte Neon-Postgres-Datenbank der
+# Haupt-App; es wird keine zusaetzliche oder nach 30 Tagen ablaufende DB angelegt.
+# Der taegliche Autopilot laeuft als GitHub-Actions-Job, nicht als Render-Cron.
 
 services:
   # Kombidienst: API (tRPC/Express) + statischer Expo-Web-Export, Port 8000.
@@ -66,21 +66,20 @@ services:
         sync: false # Workspace-Service-Adresse — aktiviert den /api/render-Proxy
       - key: WORKSPACE_SERVICE_TOKEN
         sync: false # Service-Token serverseitig (statt in der App hinterlegt)
-      # Expo ersetzt EXPO_PUBLIC_* waehrend des Docker-Builds. Die Referenz
-      # folgt der tatsaechlichen Render-Domain des FastAPI-Service (inkl. Suffix).
+      # Expo ersetzt EXPO_PUBLIC_* waehrend des Docker-Builds. Der Deploy-Workflow
+      # setzt die echte Backend-URL nach der Render-Provisionierung; keine
+      # fromService-Referenz, damit kein zyklischer Blueprint entsteht.
       - key: EXPO_PUBLIC_CYBERSARAH_BACKEND_URL
-        fromService:
-          name: cybersarah-backend
-          type: web
-          envVarKey: CYBERSARAH_BACKEND_PUBLIC_URL
+        sync: false
 
-  # FastAPI-Backend: Task-Ledger, Agenten-State, Logs, Chat-Streaming
-  # (SSE) + WebSocket-Handler fuer die Expo-App. Autonomous Executor bei
-  # SUPERAGENT_MODE=autonomous; Emergency Stop via POST /api/agent/stop.
+  # FastAPI-Backend: Task-Ledger, Agenten-State, Logs, Chat-Streaming (SSE)
+  # und WebSocket-Handler. Persistenz nutzt die vorhandene Neon-DB mit
+  # backend-spezifisch benannten Tabellen. Externe Aktionen bleiben im manuellen
+  # Modus, bis sie im Control Center ausdruecklich freigegeben werden.
   - type: web
     name: cybersarah-backend
     runtime: python
-    plan: 1c-2g # 1 CPU / 2 GB für Dauerbetrieb; Free würde nach 15 Min schlafen.
+    plan: free
     region: frankfurt
     branch: main
     autoDeploy: true
@@ -90,11 +89,14 @@ services:
       - key: PYTHON_VERSION
         value: "3.11.9" # 3.10 ist seit Okt 2026 EOL; lokal wird auf 3.11 getestet.
       - key: DATABASE_URL
-        fromDatabase:
-          name: cybersarah-db
-          property: connectionString
+        fromService:
+          name: cybersarah-control-center
+          type: web
+          envVarKey: DATABASE_URL
       - key: SUPERAGENT_MODE
-        value: "autonomous"
+        value: "manual"
+      - key: NODE_ENV
+        value: production
       - key: APP_ALLOWED_ORIGINS
         fromService:
           name: cybersarah-control-center
@@ -110,18 +112,6 @@ services:
           name: cybersarah-control-center
           type: web
           envVarKey: OWNER_OPEN_ID
-      - key: OPENAI_API_KEY
-        fromService:
-          name: cybersarah-control-center
-          type: web
-          envVarKey: OPENAI_API_KEY
-      # Der App-Client braucht die oeffentliche URL, nicht Render-Private-Network host.
-      - key: CYBERSARAH_BACKEND_PUBLIC_URL
-        fromService:
-          name: cybersarah-backend
-          type: web
-          envVarKey: RENDER_EXTERNAL_URL
-
   # Workspace-Service (Custom-AI-Studio): token-geschützt, Port 8787.
   # WORKSPACES_DIR liegt auf Render Free auf ephemeraler Disk — bei
   # Bedarf Persistent Disk hinzufügen (bezahlter Owner-Schritt).
@@ -169,12 +159,3 @@ services:
       #   name: cybersarah-workspace-data
       #   mountPath: /data
       #   sizeGB: 1
-
-databases:
-  # Render-PostgreSQL fuer das FastAPI-Backend (Task-Ledger, State, Logs).
-  # Free-Plan: 30 Tage Aktivitaet — danach im Dashboard verlaengern.
-  - name: cybersarah-db
-    plan: free
-    region: frankfurt
-    databaseName: cybersarah
-    user: cybersarah_admin

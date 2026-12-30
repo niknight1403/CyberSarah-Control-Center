@@ -20,7 +20,7 @@ class TaskStatus(str, Enum):
 
 
 class Task(Base):
-    __tablename__ = "tasks"
+    __tablename__ = "cybersarah_backend_tasks"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -45,10 +45,10 @@ class Task(Base):
 
 
 class AgentLog(Base):
-    __tablename__ = "agent_logs"
+    __tablename__ = "cybersarah_backend_agent_logs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    task_id: Mapped[int | None] = mapped_column(ForeignKey("tasks.id"), nullable=True)
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("cybersarah_backend_tasks.id"), nullable=True)
     level: Mapped[str] = mapped_column(String(32), default="info", nullable=False)
     message: Mapped[str] = mapped_column(Text, nullable=False)
     data: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
@@ -58,7 +58,7 @@ class AgentLog(Base):
 
 
 class AgentState(Base):
-    __tablename__ = "agent_state"
+    __tablename__ = "cybersarah_backend_agent_state"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     mode: Mapped[str] = mapped_column(String(64), default="manual", nullable=False)
@@ -69,7 +69,7 @@ class AgentState(Base):
 
 
 class StateCacheEntry(Base):
-    __tablename__ = "state_cache"
+    __tablename__ = "cybersarah_backend_state_cache"
 
     key: Mapped[str] = mapped_column(String(255), primary_key=True)
     value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(JSON, nullable=False)

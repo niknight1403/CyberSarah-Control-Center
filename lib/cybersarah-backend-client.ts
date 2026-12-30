@@ -84,7 +84,7 @@ async function authorizationHeaders(extra: Record<string, string> = {}): Promise
 /** Basis-URL: EXPO_PUBLIC_* ist auf Expo-Seite der Standard fuer Public-ENV. */
 export function backendBaseUrl(): string {
   const fromEnv =
-    globalThis?.process?.env?.EXPO_PUBLIC_CYBERSARAH_BACKEND_URL ??
+    process.env.EXPO_PUBLIC_CYBERSARAH_BACKEND_URL ??
     globalThis?.process?.env?.CYBERSARAH_BACKEND_URL;
   const configured = fromEnv?.trim();
   if (configured) {
