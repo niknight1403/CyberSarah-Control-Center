@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -64,6 +65,18 @@ describe("FastAPI backend free deployment gate", () => {
     }
     expect(deployScript).toContain('writeActionOutput("backend_public_url", backend.publicUrl)');
     const deployWorkflow = readFileSync(resolve(process.cwd(), ".github/workflows/render-deploy.yml"), "utf8");
-    expect(deployWorkflow).toContain("gh variable set CYBERSARAH_BACKEND_URL");
+    expect(deployWorkflow).toContain("CONFIGURED_BACKEND_URL: ${{ vars.CYBERSARAH_BACKEND_URL }}");
+    expect(deployWorkflow).not.toContain("gh variable set CYBERSARAH_BACKEND_URL");
+    const guard = deployWorkflow.split("      - name: Backend-URL fuer spaetere Mobile- und Web-Builds pruefen")[1]
+      ?.split("        run: |\n")[1]?.split("\n      - name:")[0];
+    expect(guard).toBeTruthy();
+    const check = (backend: string, configured: string) => spawnSync("bash", ["-e", "-c", guard!], {
+      env: { ...process.env, BACKEND_URL: backend, CONFIGURED_BACKEND_URL: configured },
+      encoding: "utf8",
+    }).status;
+    expect(check("https://backend.example", "https://backend.example/")).toBe(0);
+    expect(check("", "https://backend.example")).not.toBe(0);
+    expect(check("https://backend.example", "")).not.toBe(0);
+    expect(check("https://backend.example", "https://other.example")).not.toBe(0);
   });
 });

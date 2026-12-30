@@ -32,7 +32,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      actions: write
     steps:
       - name: Repository auschecken
         uses: actions/checkout@v7
@@ -163,14 +162,16 @@ jobs:
           node scripts/production-schema-preflight.mjs
           node scripts/render-deploy.mjs --migrate
 
-      - name: Backend-URL fuer spaetere Mobile- und Web-Builds speichern
+      - name: Backend-URL fuer spaetere Mobile- und Web-Builds pruefen
         if: inputs.target == 'app'
         env:
-          GH_TOKEN: ${{ github.token }}
           BACKEND_URL: ${{ steps.app-deploy.outputs.backend_public_url }}
+          CONFIGURED_BACKEND_URL: ${{ vars.CYBERSARAH_BACKEND_URL }}
         run: |
           test -n "$BACKEND_URL" || { echo "Backend-URL aus dem Deploy fehlt"; exit 1; }
-          gh variable set CYBERSARAH_BACKEND_URL --repo "$GITHUB_REPOSITORY" --body "$BACKEND_URL"
+          test -n "$CONFIGURED_BACKEND_URL" || { echo "::error::Repository-Variable CYBERSARAH_BACKEND_URL fehlt"; exit 1; }
+          test "${BACKEND_URL%/}" = "${CONFIGURED_BACKEND_URL%/}" || { echo "::error::Repository-Variable CYBERSARAH_BACKEND_URL stimmt nicht mit der bereitgestellten Backend-URL ueberein"; exit 1; }
+          echo "Backend-URL fuer Mobile- und Web-Builds bestaetigt."
 
       - name: Workspace-Service auf Render deployen (Port 8787)
         if: inputs.target == 'workspace'
