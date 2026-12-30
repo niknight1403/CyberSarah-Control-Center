@@ -1,57 +1,29 @@
-name: Route health read-only diagnostic
+name: Free provider GET diagnostics
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  route-health:
+  provider-get:
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    env:
+      GROQ_KEY: ${{ secrets.AI_GROQ_API_KEY || secrets.GROQ_API_KEY }}
+      GEMINI_KEY: ${{ secrets.AI_GEMINI_API_KEY || secrets.GEMINI_API_KEY }}
+      OPENROUTER_KEY: ${{ secrets.AI_OPENROUTER_API_KEY || secrets.OPENROUTER_API_KEY }}
+      ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
     steps:
-      - name: Read only persisted route-probe health
+      - name: Check configured provider model endpoints with GET only
         shell: bash
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          PGOPTIONS: '-c default_transaction_read_only=on -c statement_timeout=5000'
         run: |
           set -euo pipefail
-          if [ -z "$DATABASE_URL" ]; then
-            echo 'DATABASE_URL_NOT_CONFIGURED'
-            exit 1
-          fi
-          if ! command -v psql >/dev/null; then
-            echo 'PSQL_NOT_AVAILABLE'
-            exit 1
-          fi
-          error_file="$(mktemp)"
-          trap 'rm -f "$error_file"' EXIT
-          if ! psql -X -w -qAt -v ON_ERROR_STOP=1 "$DATABASE_URL" 2>"$error_file" <<'SQL'
-          SELECT p.key AS source,
-                 p.value ->> 'at' AS last_probe_at,
-                 CASE
-                   WHEN p.value -> 'reachable' = 'true'::jsonb THEN true
-                   WHEN p.value -> 'reachable' = 'false'::jsonb THEN false
-                   ELSE NULL
-                 END AS reachable
-          FROM "modelRouterSettings" AS s
-          CROSS JOIN LATERAL jsonb_each(
-            CASE WHEN jsonb_typeof(s.value) = 'object' THEN s.value ELSE '{}'::jsonb END
-          ) AS p(key, value)
-          WHERE s.key = 'routeRotation.lastProbes'
-            AND p.key IN ('custom','groq','openrouter','gemini','local-ollama','local-lmstudio')
-          ORDER BY p.key
-          LIMIT 10;
-          SQL
-          then
-            if grep -qiE 'certificate|SSL|TLS' "$error_file"; then echo 'DATABASE_FAILURE_TLS'
-            elif grep -qiE 'password authentication|no pg_hba|authentication failed|role .* does not exist' "$error_file"; then echo 'DATABASE_FAILURE_AUTH'
-            elif grep -qiE 'could not translate|connection refused|timed out|network is unreachable|server closed the connection|name or service not known' "$error_file"; then echo 'DATABASE_FAILURE_NETWORK'
-            elif grep -qiE 'relation .* does not exist|column .* does not exist' "$error_file"; then echo 'DATABASE_FAILURE_SCHEMA'
-            elif grep -qiE 'permission denied|read.only transaction' "$error_file"; then echo 'DATABASE_FAILURE_PERMISSION'
-            elif grep -qiE 'invalid .*option|invalid .*value|invalid connection|invalid URI' "$error_file"; then echo 'DATABASE_FAILURE_CONFIGURATION'
-            else echo 'DATABASE_FAILURE_OTHER'; fi
-            for item in 'invalid URI query parameter' 'invalid URI' 'missing.*connection' 'does not exist' 'too many connections' 'quota' 'exceeded' 'connection.*failed' 'FATAL:' 'ERROR:' 'timeout' 'psql: error:'; do
-              if grep -qiE "$item" "$error_file"; then printf 'DATABASE_ERROR_SIGNAL: %s\n' "$item"; fi
-            done
-            exit 1
-          fi
+          if [ -n "$ADMIN_PASSWORD" ]; then echo 'ADMIN_CREDENTIAL_PRESENT'; else echo 'ADMIN_CREDENTIAL_MISSING'; fi
+          check_get() {
+            local name="$1" url="$2" key="$3" code
+            if [ -z "$key" ]; then echo "$name NOT_CONFIGURED"; return; fi
+            code="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 15 -H "Authorization: Bearer $key" "$url" || true)"
+            case "$code" in 200|401|402|403|404|429|500|502|503|504|000) echo "$name HTTP_$code" ;; *) echo "$name HTTP_OTHER" ;; esac
+          }
+          check_get GROQ https://api.groq.com/openai/v1/models "$GROQ_KEY"
+          check_get GEMINI https://generativelanguage.googleapis.com/v1beta/openai/models "$GEMINI_KEY"
+          check_get OPENROUTER https://openrouter.ai/api/v1/models "$OPENROUTER_KEY"
