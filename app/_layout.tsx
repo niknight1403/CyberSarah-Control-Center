@@ -26,6 +26,10 @@ import { useAdminAutoSetup } from "@/lib/use-admin-autosetup";
 import { useAdminAutonomousAgent } from "@/lib/use-admin-autonomous-agent";
 import { useAdminFullIntegration } from "@/lib/use-admin-full-integration";
 import { DesignThemeProfileSync } from "@/lib/design-theme-profile-sync";
+import { getSessionToken } from "@/lib/_core/auth";
+import { setBackendSessionTokenProvider } from "@/lib/cybersarah-backend-client";
+
+setBackendSessionTokenProvider(getSessionToken);
 
 const DEFAULT_WEB_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 const DEFAULT_WEB_FRAME: Rect = { x: 0, y: 0, width: 0, height: 0 };

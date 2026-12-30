@@ -23,7 +23,7 @@ import { affiliateProducts, conversionEvents } from "../drizzle/schema";
 import { resolveDigistore24IpnSecrets, ipnSecretFingerprint } from "../lib/digistore24-ipn-config";
 import {markRevenueWebhookFailure,markRevenueWebhookSuccess} from "./revenue-webhook-runtime";
 import {
-  commissionCents, hashedBuyerEmail, ledgerOrderKey,
+  commissionCents, hashedBuyerEmail, ipnRefundIdentity, ledgerOrderKey,
   minimalIpnPayload, validSha512Hex,
   netConversionDelta, type D24EventKind,
 } from "../lib/digistore24-ledger-logic";
@@ -90,7 +90,12 @@ export async function handleDigistore24Ipn(req: Request, res: Response): Promise
     eventLower.includes("refund") || eventLower.includes("return") ? "refund" : "sale";
   const productSlug = String(fields.product_id ?? fields.product_name ?? "")
     .toLowerCase().replace(/[^a-z0-9-]+/g,"-").slice(0,200);
-  const orderKey = ledgerOrderKey("ipn", `${orderId}:${eventType}`,kind);
+  const refundIdentity = kind === "refund" ? ipnRefundIdentity(fields) : null;
+  // Digistore24 documents transaction_id as unique for every transaction,
+  // including refunds. Supplemental ID aliases support custom integrations.
+  // If no provider-unique ID is sent, retain the legacy order+event replay key.
+  const eventIdentity = refundIdentity ? `${orderId}:refund:${refundIdentity}` : `${orderId}:${eventType}`;
+  const orderKey = ledgerOrderKey("ipn", eventIdentity,kind);
   const conversionsDelta = netConversionDelta(kind);
   let amountCents: number;
   let commissionAmount: number;

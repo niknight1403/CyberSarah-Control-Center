@@ -14,6 +14,8 @@ def _make_app(tmp_path: object) -> TestClient:
     settings = Settings(
         database_url=f"sqlite+aiosqlite:///{tmp_path}/ws-test.db",
         superagent_mode="manual",
+        jwt_secret="",
+        owner_open_id="",
     )
     app = create_app(settings)
     # Lifespan (create_all) wird vom TestClient-Kontextmanager ausgefuehrt.

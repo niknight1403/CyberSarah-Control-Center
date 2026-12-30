@@ -58,33 +58,61 @@ export interface BackendEvent {
   ts: number;
 }
 
+export type BackendSessionTokenProvider = () => Promise<string | null>;
+let sessionTokenProvider: BackendSessionTokenProvider = async () => null;
+
+/** Wird vom App-Root mit dem vorhandenen SecureStore-/Web-Session-Leser verbunden. */
+export function setBackendSessionTokenProvider(provider: BackendSessionTokenProvider): () => void {
+  const previous = sessionTokenProvider;
+  sessionTokenProvider = provider;
+  return () => {
+    if (sessionTokenProvider === provider) sessionTokenProvider = previous;
+  };
+}
+
+async function authorizationHeaders(extra: Record<string, string> = {}): Promise<Record<string, string>> {
+  const headers = { ...extra };
+  try {
+    const token = await sessionTokenProvider();
+    if (token) headers.Authorization = `Bearer ${token}`;
+  } catch {
+    // Requests without a local session stay unauthenticated and fail closed at the API.
+  }
+  return headers;
+}
+
 /** Basis-URL: EXPO_PUBLIC_* ist auf Expo-Seite der Standard fuer Public-ENV. */
 export function backendBaseUrl(): string {
   const fromEnv =
     globalThis?.process?.env?.EXPO_PUBLIC_CYBERSARAH_BACKEND_URL ??
     globalThis?.process?.env?.CYBERSARAH_BACKEND_URL;
-  if (fromEnv && fromEnv.length > 0) return fromEnv.replace(/\/+$/, "");
+  const configured = fromEnv?.trim();
+  if (configured) {
+    const withScheme = /^https?:\/\//i.test(configured) ? configured : `https://${configured}`;
+    return withScheme.replace(/\/+$/, "");
+  }
   return "https://cybersarah-backend.onrender.com";
 }
 
 /** Prueft, ob das Backend erreichbar ist (Timeout 3 s, kein Throw). */
 export async function backendReachable(timeoutMs = 3000): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const response = await fetch(`${backendBaseUrl()}/healthz`, {
+    const response = await fetch(`${backendBaseUrl()}/api/health`, {
       signal: controller.signal,
     });
-    clearTimeout(timer);
     return response.ok;
   } catch {
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${backendBaseUrl()}${path}`, {
-    headers: { "Content-Type": "application/json" },
+    headers: await authorizationHeaders({ "Content-Type": "application/json" }),
     ...init,
   });
   if (!response.ok) {
@@ -144,6 +172,8 @@ export interface BackendSocketLike {
   onclose: () => void;
 }
 
+export type BackendSocketFactory = (url: string, protocols?: string[]) => BackendSocketLike;
+
 /**
  * Verbindet /ws/tasks und reicht jede gueltige Event-Zeile an `onEvent`.
  * Reconnect mit Exponential-Backoff (1 s -> 30 s Deckel) — Netzwerkwechsel
@@ -151,8 +181,8 @@ export interface BackendSocketLike {
  */
 export function connectTasksStream(
   onEvent: (event: BackendEvent) => void,
-  socketFactory: (url: string) => BackendSocketLike = (url) =>
-    new WebSocket(url) as unknown as BackendSocketLike,
+  socketFactory: BackendSocketFactory = (url, protocols) =>
+    new WebSocket(url, protocols) as unknown as BackendSocketLike,
   backoffMs: () => number = (() => {
     let attempt = 0;
     return () => {
@@ -161,14 +191,28 @@ export function connectTasksStream(
       return delay;
     };
   })(),
+  tokenProvider: BackendSessionTokenProvider = () => sessionTokenProvider(),
 ): TasksStreamHandle {
   let closedByClient = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let currentSocket: BackendSocketLike | null = null;
+  let connecting = false;
 
-  const open = (): void => {
-    if (closedByClient) return;
-    const socket = socketFactory(`${backendBaseUrl().replace(/^http/, "ws")}/ws/tasks`);
+  const open = async (): Promise<void> => {
+    if (closedByClient || connecting) return;
+    connecting = true;
+    let token: string | null = null;
+    try {
+      token = await tokenProvider();
+    } catch {
+      token = null;
+    }
+    connecting = false;
+    if (closedByClient || !token) return;
+    const socket = socketFactory(
+      `${backendBaseUrl().replace(/^http/, "ws")}/ws/tasks`,
+      ["cybersarah", `auth.${token}`],
+    );
     currentSocket = socket;
     socket.onmessage = (raw: unknown) => {
       const parsed = parseBackendEvent(typeof raw === "string" ? raw : "");
@@ -176,11 +220,11 @@ export function connectTasksStream(
     };
     socket.onclose = () => {
       if (closedByClient) return;
-      timer = setTimeout(open, backoffMs());
+      timer = setTimeout(() => void open(), backoffMs());
     };
   };
 
-  open();
+  void open();
   return {
     close: () => {
       closedByClient = true;
@@ -244,7 +288,7 @@ export async function streamChat(
   try {
     const response = await fetch(`${backendBaseUrl()}/api/chat/stream`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      headers: await authorizationHeaders({ "Content-Type": "application/json", Accept: "text/event-stream" }),
       body: JSON.stringify({ messages, max_history: 8 }),
       signal,
     });

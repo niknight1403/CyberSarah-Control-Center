@@ -14,8 +14,8 @@ class ConnectionManager:
     def clients(self) -> int:
         return len(self._connections)
 
-    async def connect(self, websocket: WebSocket) -> None:
-        await websocket.accept()
+    async def connect(self, websocket: WebSocket, subprotocol: str | None = None) -> None:
+        await websocket.accept(subprotocol=subprotocol)
         self._connections.add(websocket)
 
     async def disconnect(self, websocket: WebSocket) -> None:

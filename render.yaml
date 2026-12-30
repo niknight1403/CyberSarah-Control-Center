@@ -6,9 +6,10 @@
 # sie einmalig über das Render-Dashboard anwenden (New → Blueprint),
 # wobei die `sync: false`-Werte dort abgefragt werden.
 #
-# 100 % kostenfrei: Render Free Plan (750 Instanz-Stunden/Monat, Schlaf
-# nach 15 Min. Inaktivität) + Neon Free PostgreSQL (DATABASE_URL).
-# Beide Dienste teilen sich die 750 Stunden — kein Dauerbetrieb-Dauerlauf.
+# Haupt-App und Workspace nutzen Render Free (Schlaf nach 15 Min. Inaktivität).
+# Das FastAPI-Backend ist für Dauerbetrieb auf 1c-2g (kostenpflichtig) ausgelegt;
+# vor seiner Provisionierung ist die Kostenfreigabe des Owners erforderlich.
+# Die Datenbank nutzt den Render-Free-Plan mit den dort dokumentierten Limits.
 
 services:
   # Kombidienst: API (tRPC/Express) + statischer Expo-Web-Export, Port 8000.
@@ -65,6 +66,13 @@ services:
         sync: false # Workspace-Service-Adresse — aktiviert den /api/render-Proxy
       - key: WORKSPACE_SERVICE_TOKEN
         sync: false # Service-Token serverseitig (statt in der App hinterlegt)
+      # Expo ersetzt EXPO_PUBLIC_* waehrend des Docker-Builds. Die Referenz
+      # folgt der tatsaechlichen Render-Domain des FastAPI-Service (inkl. Suffix).
+      - key: EXPO_PUBLIC_CYBERSARAH_BACKEND_URL
+        fromService:
+          name: cybersarah-backend
+          type: web
+          envVarKey: CYBERSARAH_BACKEND_PUBLIC_URL
 
   # FastAPI-Backend: Task-Ledger, Agenten-State, Logs, Chat-Streaming
   # (SSE) + WebSocket-Handler fuer die Expo-App. Autonomous Executor bei
@@ -72,12 +80,12 @@ services:
   - type: web
     name: cybersarah-backend
     runtime: python
-    plan: standard # Dauerbetrieb fuer WS/Executor; free wuerde nach 15 Min schlafen.
+    plan: 1c-2g # 1 CPU / 2 GB für Dauerbetrieb; Free würde nach 15 Min schlafen.
     region: frankfurt
     branch: main
     autoDeploy: true
-    buildCommand: "pip install -r requirements.txt"
-    startCommand: "uvicorn main:app --host 0.0.0.0 --port $PORT"
+    buildCommand: "pip install -r backend/requirements.txt"
+    startCommand: "python -m backend --host 0.0.0.0 --port $PORT"
     envVars:
       - key: PYTHON_VERSION
         value: "3.11.9" # 3.10 ist seit Okt 2026 EOL; lokal wird auf 3.11 getestet.
@@ -88,9 +96,31 @@ services:
       - key: SUPERAGENT_MODE
         value: "autonomous"
       - key: APP_ALLOWED_ORIGINS
-        sync: false # Expo-Web-Export + Native-App-Urspruenge
+        fromService:
+          name: cybersarah-control-center
+          type: web
+          envVarKey: APP_ALLOWED_ORIGINS
+      - key: JWT_SECRET
+        fromService:
+          name: cybersarah-control-center
+          type: web
+          envVarKey: JWT_SECRET
+      - key: OWNER_OPEN_ID
+        fromService:
+          name: cybersarah-control-center
+          type: web
+          envVarKey: OWNER_OPEN_ID
       - key: OPENAI_API_KEY
-        sync: false # Optional: Managed-LLM (sonst laeuft der Offline-Executor)
+        fromService:
+          name: cybersarah-control-center
+          type: web
+          envVarKey: OPENAI_API_KEY
+      # Der App-Client braucht die oeffentliche URL, nicht Render-Private-Network host.
+      - key: CYBERSARAH_BACKEND_PUBLIC_URL
+        fromService:
+          name: cybersarah-backend
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
 
   # Workspace-Service (Custom-AI-Studio): token-geschützt, Port 8787.
   # WORKSPACES_DIR liegt auf Render Free auf ephemeraler Disk — bei

@@ -32,6 +32,7 @@ type RecordedInsert = { table: unknown; values: Record<string, unknown>; conflic
 function createTx(options: { existingOrderKey?: boolean } = {}) {
   const inserts: RecordedInsert[] = [];
   const executes: unknown[] = [];
+  const seenOrderKeys = new Set<string>();
 
   const tx = {
     insert(table: unknown) {
@@ -45,10 +46,13 @@ function createTx(options: { existingOrderKey?: boolean } = {}) {
               const isConversion = Boolean(
                 (values as { orderKey?: unknown }).orderKey,
               );
+              const orderKey = String((values as { orderKey?: unknown }).orderKey ?? "");
+              const duplicate = isConversion && (options.existingOrderKey || seenOrderKeys.has(orderKey));
+              if (isConversion && !duplicate) seenOrderKeys.add(orderKey);
               return {
                 returning: async () =>
                   isConversion
-                    ? options.existingOrderKey
+                    ? duplicate
                       ? []
                       : [{ id: 1 }]
                     : [],
@@ -284,6 +288,39 @@ describe("Digistore24 IPN — Buchung und Idempotenz", () => {
     expect(executes).toHaveLength(0);
   });
 
+  it("bucht zwei gleichartige Teilrefunds derselben Bestellung anhand transaction_id getrennt und dedupliziert Wiederholungen", async () => {
+    const { db, inserts, executes } = createDb();
+    setDigistore24IpnDbForTests((async () => db) as never);
+    const first = signedFields({ ...SALE, event: "refund", amount: "10.00", commission: "5.00", transaction_id: "refund-tx-1" });
+    const second = signedFields({ ...SALE, event: "refund", amount: "10.00", commission: "5.00", transaction_id: "refund-tx-2" });
+
+    const firstResult = await invoke(first);
+    const secondResult = await invoke(second);
+    const retryResult = await invoke(first);
+
+    expect(firstResult.body).toBe("OK recorded");
+    expect(secondResult.body).toBe("OK recorded");
+    expect(retryResult.body).toBe("OK duplicate");
+    const conversions = inserts.filter((entry) => "orderKey" in entry.values);
+    expect(conversions).toHaveLength(3);
+    expect(conversions[0]?.values.orderKey).not.toBe(conversions[1]?.values.orderKey);
+    expect(conversions[0]?.values.orderKey).toBe(conversions[2]?.values.orderKey);
+    expect(conversions.slice(0, 2).map((entry) => entry.values.commissionCents)).toEqual([-500, -500]);
+    expect(executes).toHaveLength(4);
+  });
+
+  it("behält ohne Refund-ID den sicheren Legacy-Fallback für wiederholte IPNs", async () => {
+    const { db, inserts } = createDb();
+    setDigistore24IpnDbForTests((async () => db) as never);
+    const refund = signedFields({ ...SALE, event: "refund", amount: "10.00", commission: "5.00" });
+
+    expect((await invoke(refund)).body).toBe("OK recorded");
+    expect((await invoke(refund)).body).toBe("OK duplicate");
+    const conversions = inserts.filter((entry) => "orderKey" in entry.values);
+    expect(conversions).toHaveLength(2);
+    expect(conversions[0]?.values.orderKey).toBe(conversions[1]?.values.orderKey);
+  });
+
   it("bildet Refunds und Chargebacks mit negativem Delta ab", async () => {
     for (const [event, expected] of [
       ["refund", -2495],
@@ -312,6 +349,7 @@ describe("Digistore24 IPN — Buchung und Idempotenz", () => {
     await invoke(
       signedFields({
         ...SALE,
+        transaction_id: "refund-tx-payload",
         buyer_email: "kunde@example.com",
         buyer_name: "Max Mustermann",
         buyer_street: "Teststrasse 1",
@@ -323,7 +361,7 @@ describe("Digistore24 IPN — Buchung und Idempotenz", () => {
     expect(payload).not.toHaveProperty("buyer_email");
     expect(payload).not.toHaveProperty("buyer_name");
     expect(payload).not.toHaveProperty("buyer_street");
-    expect(payload).toMatchObject({ order_id: "D24-1001", event: "sale" });
+    expect(payload).toMatchObject({ order_id: "D24-1001", event: "sale", transaction_id: "refund-tx-payload" });
   });
 
   it("hasht die Kaeufer-E-Mail, statt sie im Klartext abzulegen", async () => {

@@ -27,6 +27,8 @@ def backend_settings(tmp_path: object) -> Settings:
     return Settings(
         database_url=f"sqlite+aiosqlite:///{tmp_path}/cybersarah-test.db",
         superagent_mode="manual",
+        jwt_secret="",
+        owner_open_id="",
     )
 
 

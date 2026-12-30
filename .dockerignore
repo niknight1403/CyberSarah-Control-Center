@@ -25,3 +25,6 @@ workspace-service
 **/*db-backup*.sql
 **/*DB-Backup*.tar.gz
 **/*db-backup*.tar.gz
+**/*.sqlite
+**/*.sqlite3
+**/*.db

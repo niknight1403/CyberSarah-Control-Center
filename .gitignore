@@ -111,3 +111,8 @@ secrets-backup*
 # Local environment backups and copies
 .env.*
 *.env.bak*
+
+# Local database files are runtime data, not application source.
+*.sqlite
+*.sqlite3
+*.db

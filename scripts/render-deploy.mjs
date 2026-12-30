@@ -200,6 +200,44 @@ async function verifyPublic(url, healthPath = "/api/health") {
   log(`${healthPath}: ${health.status} OK`);
 }
 
+/** Teilt die vorhandene App-Session nur mit dem eigenen FastAPI-Backend. */
+async function configureBackendAuth(appPublicUrl) {
+  const jwtSecret = env("JWT_SECRET", "").trim();
+  const ownerOpenId = env("OWNER_OPEN_ID", "").trim();
+  if (!jwtSecret || !ownerOpenId) {
+    throw new Error("JWT_SECRET und OWNER_OPEN_ID sind für die Backend-Absicherung erforderlich.");
+  }
+  const serviceName = env("RENDER_BACKEND_SERVICE_NAME", "cybersarah-backend");
+  const service = findServiceByName(await listServices(), serviceName);
+  if (!service?.id) throw new Error(`Render-Backend-Service \"${serviceName}\" nicht gefunden.`);
+  const serviceDetails = await apiFetch(`/services/${service.id}`);
+  const backendUrl = publicServiceUrl(serviceDetails?.service ?? serviceDetails ?? {}) ?? `https://${serviceName}.onrender.com`;
+  const origins = [
+    appPublicUrl,
+    "https://app.cybersarah-ki.com",
+    "https://www.cybersarah-ki.com",
+    "https://localhost",
+    "http://localhost",
+    "capacitor://localhost",
+  ].filter(Boolean);
+  const priorDeployIds = await deployIdsSnapshot(service.id);
+  await apiFetch(`/services/${service.id}/env-vars`, {
+    method: "PUT",
+    body: JSON.stringify([
+      { key: "JWT_SECRET", value: jwtSecret },
+      { key: "OWNER_OPEN_ID", value: ownerOpenId },
+      { key: "APP_ALLOWED_ORIGINS", value: [...new Set(origins)].join(",") },
+    ]),
+  });
+  await waitForLive(service.id, priorDeployIds);
+  await verifyPublic(backendUrl, "/api/health");
+  const protectedProbe = await fetch(`${backendUrl}/api/agent/status`);
+  if (protectedProbe.status !== 401) {
+    throw new Error(`Backend-Auth-Gate erwartet 401 ohne Session, erhielt ${protectedProbe.status}.`);
+  }
+  log("Backend-Owner-Auth aktiv; unauthentifizierter Statuszugriff abgewiesen.");
+}
+
 /**
  * Legt den Service an (falls neu) und setzt das ENV vollstaendig
  * (idempotent — bestehende Services werden aktualisiert, nicht dupliziert).
@@ -456,6 +494,7 @@ async function deployApp() {
   const verifiedPublicUrl = configuredPublicUrl || publicUrl;
 
   await verifyPublic(verifiedPublicUrl, "/api/health");
+  await configureBackendAuth(verifiedPublicUrl);
   // The HTTP health response might be from a stale revision. Compare the exact
   // latest Render deploy commit against GitHub Actions' checked-out SHA.
   const expectedSha = env("GITHUB_SHA", "");

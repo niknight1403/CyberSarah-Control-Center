@@ -1,6 +1,5 @@
 import { attribution, checkoutStart, sprintPayment, sprintRefunds, recordConfirmedRefund } from "./sprint-events";
 import { recordServiceCancellation, recordServiceInvoice, recordServiceRefund, verifiedInvoiceCharge } from "./service-sales";
-import { matchesAiInfluenzaAdvertisedPrice } from "./ai-influenza-public-sales";
 import { personaCheckoutAttribution, type AiPersonaId } from "../lib/ai-persona-catalog";
 import Stripe from "stripe";
 import { createHash } from "node:crypto";
@@ -31,7 +30,7 @@ import { refundCreditsForCharge } from "./credit-ledger";
 import { findCreditPack, stripePriceIdFor } from "../lib/pricing-config";
 import { buildGuestCheckoutMetadata, hasPaidAiInfluenzaGuestCheckout } from "../lib/guest-checkout-logic";
 import { canStartNewAccountSubscription, isAiInfluenzaSubscription, subscriptionBlocksAccountCheckout } from "../lib/account-subscription-logic";
-import {aiInfluenzaBookingBlockReason,buildAiInfluenzaStripeLineItem,type AiInfluenzaPackageId} from "../lib/ai-influenza-team-logic";
+import {AI_INFLUENZA_PACKAGES,aiInfluenzaBookingBlockReason,buildAiInfluenzaStripeLineItem,type AiInfluenzaPackageId} from "../lib/ai-influenza-team-logic";
 import {recordAiInfluenzaInvoice,syncAiInfluenzaSubscription} from "./ai-influenza-stripe-sync";
 
 // Sekretaere und Restricted Keys sind beide gueltig: Restricted Keys
@@ -88,6 +87,92 @@ export type SubscriptionPriceLike = {
   recurring: { interval: string } | null;
 };
 
+type CheckoutPriceExpectation = {
+  id?: string;
+  amountCents?: number;
+  currency?: string;
+  type?: "recurring" | "one_time";
+  productId?: string;
+  lookupKey?: string;
+  recurringInterval?: string;
+  recurringIntervalCount?: number;
+  recurringUsageType?: string;
+};
+
+type ValidatedCheckoutPrice = SubscriptionPriceLike & {
+  currency: string;
+  unit_amount: number;
+  productId: string | null;
+  lookup_key: string | null;
+};
+
+function stripeProductId(value: unknown): string | null {
+  if (typeof value === "string") return value;
+  if (typeof value === "object" && value !== null && typeof (value as { id?: unknown }).id === "string") {
+    return (value as { id: string }).id;
+  }
+  return null;
+}
+
+/** Validate a retrieved Stripe Price against the local checkout contract. */
+export function assertCheckoutPrice(raw: unknown, expected: CheckoutPriceExpectation): ValidatedCheckoutPrice {
+  if (typeof raw !== "object" || raw === null) throw new Error("Stripe hat kein gültiges Preisobjekt zurückgegeben.");
+  const candidate = raw as Record<string, unknown>;
+  const recurringRaw = typeof candidate.recurring === "object" && candidate.recurring !== null
+    ? candidate.recurring as Record<string, unknown> : null;
+  const recurring = recurringRaw && typeof recurringRaw.interval === "string"
+    ? { interval: recurringRaw.interval } : null;
+  const productId = stripeProductId(candidate.product);
+  const lookupKey = typeof candidate.lookup_key === "string" ? candidate.lookup_key : null;
+
+  if (typeof candidate.id !== "string" || !candidate.id.startsWith("price_") ||
+      (expected.id !== undefined && candidate.id !== expected.id)) {
+    throw new Error("Der Stripe-Preis entspricht nicht der konfigurierten Preis-ID.");
+  }
+  if (candidate.active !== true || candidate.type !== (expected.type ?? "recurring")) {
+    throw new Error("Der Stripe-Preis ist inaktiv oder hat nicht die erwartete Abrechnungsart.");
+  }
+  if (typeof candidate.currency !== "string" || candidate.currency.toLowerCase() !== (expected.currency ?? "eur")) {
+    throw new Error("Die Währung des Stripe-Preises entspricht nicht dem erwarteten Angebot.");
+  }
+  if (typeof candidate.unit_amount !== "number" || !Number.isSafeInteger(candidate.unit_amount) || candidate.unit_amount <= 0 ||
+      (expected.amountCents !== undefined && candidate.unit_amount !== expected.amountCents)) {
+    throw new Error("Der Betrag des Stripe-Preises entspricht nicht dem erwarteten Angebot.");
+  }
+  if (expected.productId !== undefined && productId !== expected.productId) {
+    throw new Error("Das Stripe-Preisobjekt gehört nicht zum erwarteten Produkt.");
+  }
+  if (expected.lookupKey !== undefined && lookupKey !== expected.lookupKey) {
+    throw new Error("Der Stripe-Preis besitzt nicht den erwarteten Lookup-Key.");
+  }
+  if (expected.type === "recurring" || expected.type === undefined) {
+    if (!recurring || (expected.recurringInterval !== undefined && recurring.interval !== expected.recurringInterval) ||
+        (expected.recurringIntervalCount !== undefined && recurringRaw?.interval_count !== expected.recurringIntervalCount) ||
+        (expected.recurringUsageType !== undefined && recurringRaw?.usage_type !== expected.recurringUsageType)) {
+      throw new Error("Das Stripe-Preisobjekt hat nicht das erwartete wiederkehrende Intervall.");
+    }
+  }
+
+  return {
+    id: candidate.id,
+    active: true,
+    type: candidate.type as string,
+    recurring,
+    currency: candidate.currency.toLowerCase(),
+    unit_amount: candidate.unit_amount,
+    productId,
+    lookup_key: lookupKey,
+  };
+}
+
+function optionalExpectedCents(envName: string): number | undefined {
+  const value = process.env[envName]?.trim();
+  if (!value) return undefined;
+  const cents = Number(value);
+  if (!Number.isSafeInteger(cents) || cents <= 0) throw new Error(`${envName} muss ein positiver Betrag in Cent sein.`);
+  return cents;
+}
+
 export type StripePriceApi = {
   prices: {
     retrieve(id: string): Promise<unknown>;
@@ -129,6 +214,7 @@ function currentPriceScope() {
     process.env.STRIPE_PRICE_ID ?? "",
     process.env.STRIPE_PRICE_LOOKUP_KEY ?? "",
     process.env.STRIPE_PRODUCT_MONATLICH ?? "",
+    process.env.STRIPE_PRICE_AMOUNT_CENTS ?? "",
   ].join("|")).digest("hex");
 }
 
@@ -163,11 +249,17 @@ export async function resolveSubscriptionPriceId(stripe: StripePriceApi) {
   const configured = process.env.STRIPE_PRICE_ID?.trim() ?? "";
   if (configured.startsWith("price_")) {
     try {
-      const price = normalizeSubscriptionPrice(await stripe.prices.retrieve(configured));
-      if (price && price.active && price.type === "recurring") {
-        resolvedPriceIdCache = configured;
+      const price = assertCheckoutPrice(await stripe.prices.retrieve(configured), {
+        id: configured,
+        amountCents: optionalExpectedCents("STRIPE_PRICE_AMOUNT_CENTS"),
+        productId: process.env.STRIPE_PRODUCT_MONATLICH?.trim() || undefined,
+        type: "recurring",
+        currency: "eur",
+      });
+      if (price.active && price.type === "recurring") {
+        resolvedPriceIdCache = price.id;
         resolvedPriceScope = scope;
-        return configured;
+        return price.id;
       }
       console.warn(
         `[Billing] STRIPE_PRICE_ID (${configured}) ist inaktiv oder nicht wiederkehrend – falle auf die Produkt-Auflösung zurück.`,
@@ -192,11 +284,17 @@ export async function resolveSubscriptionPriceId(stripe: StripePriceApi) {
       (listed as { data?: unknown }).data instanceof Array
         ? (listed as { data: unknown[] }).data
         : [];
-    const picked = pickSubscriptionPriceId(
-      data
-        .map(normalizeSubscriptionPrice)
-        .filter((p): p is SubscriptionPriceLike => p !== null),
-    );
+    const validPrices = data.flatMap((rawPrice) => {
+      try {
+        return [assertCheckoutPrice(rawPrice, {
+          lookupKey,
+          amountCents: optionalExpectedCents("STRIPE_PRICE_AMOUNT_CENTS"),
+          type: "recurring",
+          currency: "eur",
+        })];
+      } catch { return []; }
+    });
+    const picked = pickSubscriptionPriceId(validPrices);
     if (picked) {
       resolvedPriceIdCache = picked.id;
       resolvedPriceScope = scope;
@@ -216,9 +314,17 @@ export async function resolveSubscriptionPriceId(stripe: StripePriceApi) {
     });
     const data =
       (listed as { data?: unknown }).data instanceof Array ? (listed as { data: unknown[] }).data : [];
-    const picked = pickSubscriptionPriceId(
-      data.map(normalizeSubscriptionPrice).filter((p): p is SubscriptionPriceLike => p !== null),
-    );
+    const validPrices = data.flatMap((rawPrice) => {
+      try {
+        return [assertCheckoutPrice(rawPrice, {
+          productId,
+          amountCents: optionalExpectedCents("STRIPE_PRICE_AMOUNT_CENTS"),
+          type: "recurring",
+          currency: "eur",
+        })];
+      } catch { return []; }
+    });
+    const picked = pickSubscriptionPriceId(validPrices);
     if (picked) {
       resolvedPriceIdCache = picked.id;
       resolvedPriceScope = scope;
@@ -674,7 +780,18 @@ export type BillingUser = {
 /** Preis-ID einer Stufe: konfiguriert, sonst Fallback-Aufloesung. */
 export async function resolveTierPriceId(stripe: StripePriceApi, tier: SubscriptionTier): Promise<string> {
   const configured = tierPriceId(tier, process.env as Record<string, string | undefined>);
-  if (configured) return configured;
+  if (configured) {
+    const suffix = tier.toUpperCase();
+    const price = assertCheckoutPrice(await stripe.prices.retrieve(configured), {
+      id: configured,
+      amountCents: optionalExpectedCents(`STRIPE_PRICE_AMOUNT_CENTS_${suffix}`),
+      productId: process.env[`STRIPE_PRODUCT_ID_${suffix}`]?.trim() || undefined,
+      lookupKey: process.env[`STRIPE_PRICE_LOOKUP_KEY_${suffix}`]?.trim() || undefined,
+      type: "recurring",
+      currency: "eur",
+    });
+    return price.id;
+  }
   // Fallback nur fuer den Legacy-Ein-Tarif-Modus (STRIPE_PRICE_ID).
   if (tier === "lite") return resolveSubscriptionPriceId(stripe);
   throw new Error(
@@ -757,6 +874,21 @@ export async function createAiInfluenzaPackageCheckoutSession(
   const bookingBlock=aiInfluenzaBookingBlockReason(packageId);
   if(bookingBlock)throw new Error(bookingBlock);
   const stripe=assertLiveStripeConfiguration();
+  const lineItem=buildAiInfluenzaStripeLineItem(packageId,process.env as Record<string,string|undefined>);
+  if("price" in lineItem&&lineItem.price){
+    const offer=AI_INFLUENZA_PACKAGES[packageId];
+    assertCheckoutPrice(await stripe.prices.retrieve(lineItem.price),{
+      id:lineItem.price,
+      amountCents:offer.monthlyPriceCents,
+      currency:offer.currency,
+      productId:process.env[`STRIPE_AI_INFLUENZA_PRODUCT_ID_${packageId.toUpperCase()}`]?.trim()||undefined,
+      lookupKey:process.env[`STRIPE_AI_INFLUENZA_LOOKUP_KEY_${packageId.toUpperCase()}`]?.trim()||undefined,
+      type:"recurring",
+      recurringInterval:"month",
+      recurringIntervalCount:1,
+      recurringUsageType:"licensed",
+    });
+  }
   const customerId=user.stripeCustomerId||(
     await stripe.customers.create({
       email:user.email??undefined,
@@ -777,7 +909,7 @@ export async function createAiInfluenzaPackageCheckoutSession(
     mode:"subscription",
     customer:customerId,
     client_reference_id:String(user.id),
-    line_items:[buildAiInfluenzaStripeLineItem(packageId,process.env as Record<string,string|undefined>)],
+    line_items:[lineItem],
     success_url:`${baseUrl}/ai-influenza-team?checkout=success&order=${encodeURIComponent(orderId)}&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url:`${baseUrl}/ai-influenza-team?checkout=cancelled&order=${encodeURIComponent(orderId)}`,
     allow_promotion_codes:false,
@@ -813,10 +945,18 @@ export async function createAiInfluenzaGuestCheckoutSession(input:{
   const baseUrl=getAppBaseUrl();
   const lineItem = buildAiInfluenzaStripeLineItem(input.packageId, process.env);
   if ("price" in lineItem && lineItem.price) {
-    const price = await stripe.prices.retrieve(lineItem.price);
-    if (!matchesAiInfluenzaAdvertisedPrice(input.packageId, price)) {
-      throw new Error("Der konfigurierte Preis entspricht nicht dem veröffentlichten Angebot.");
-    }
+    const offer = AI_INFLUENZA_PACKAGES[input.packageId];
+    assertCheckoutPrice(await stripe.prices.retrieve(lineItem.price), {
+      id: lineItem.price,
+      amountCents: offer.monthlyPriceCents,
+      currency: offer.currency,
+      productId: process.env[`STRIPE_AI_INFLUENZA_PRODUCT_ID_${input.packageId.toUpperCase()}`]?.trim() || undefined,
+      lookupKey: process.env[`STRIPE_AI_INFLUENZA_LOOKUP_KEY_${input.packageId.toUpperCase()}`]?.trim() || undefined,
+      type: "recurring",
+      recurringInterval: "month",
+      recurringIntervalCount: 1,
+      recurringUsageType: "licensed",
+    });
   }
   const metadata=buildGuestCheckoutMetadata({
     packageId:input.packageId,
@@ -864,6 +1004,12 @@ export async function createTokenPackageCheckoutSession(user: BillingUser & { op
     );
 
   const stripe = assertLiveStripeConfiguration();
+  assertCheckoutPrice(await stripe.prices.retrieve(priceId), {
+    id: priceId,
+    amountCents: Math.round(pack.priceEur * 100),
+    currency: "eur",
+    type: "one_time",
+  });
   const customerId =
     user.stripeCustomerId ||
     (

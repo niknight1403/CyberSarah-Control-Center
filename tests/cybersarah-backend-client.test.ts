@@ -2,9 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   backendBaseUrl,
+  backendReachable,
   connectTasksStream,
+  listTasks,
   parseBackendEvent,
   parseSseBlock,
+  setBackendSessionTokenProvider,
   streamChat,
   type BackendSocketLike,
 } from "@/lib/cybersarah-backend-client";
@@ -12,9 +15,20 @@ import {
 describe("backendBaseUrl", () => {
   it("nimmt die EXPO_PUBLIC-Variable vor dem Default", () => {
     const original = process.env.EXPO_PUBLIC_CYBERSARAH_BACKEND_URL;
-    process.env.EXPO_PUBLIC_CYBERSARAH_BACKEND_URL = "http://localhost:8000/";
+    process.env.EXPO_PUBLIC_CYBERSARAH_BACKEND_URL = " https://api.example.com/ ";
     try {
-      expect(backendBaseUrl()).toBe("http://localhost:8000");
+      expect(backendBaseUrl()).toBe("https://api.example.com");
+    } finally {
+      if (original === undefined) delete process.env.EXPO_PUBLIC_CYBERSARAH_BACKEND_URL;
+      else process.env.EXPO_PUBLIC_CYBERSARAH_BACKEND_URL = original;
+    }
+  });
+
+  it("ergänzt https für Render-Service-Hostnamen ohne Schema", () => {
+    const original = process.env.EXPO_PUBLIC_CYBERSARAH_BACKEND_URL;
+    process.env.EXPO_PUBLIC_CYBERSARAH_BACKEND_URL = "cybersarah-backend-abc.onrender.com/";
+    try {
+      expect(backendBaseUrl()).toBe("https://cybersarah-backend-abc.onrender.com");
     } finally {
       if (original === undefined) delete process.env.EXPO_PUBLIC_CYBERSARAH_BACKEND_URL;
       else process.env.EXPO_PUBLIC_CYBERSARAH_BACKEND_URL = original;
@@ -28,6 +42,22 @@ describe("backendBaseUrl", () => {
       expect(backendBaseUrl()).toBe("https://cybersarah-backend.onrender.com");
     } finally {
       if (original !== undefined) process.env.EXPO_PUBLIC_CYBERSARAH_BACKEND_URL = original;
+    }
+  });
+});
+
+describe("backendReachable", () => {
+  it("prüft den tatsächlich registrierten API-Health-Endpunkt", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await expect(backendReachable()).resolves.toBe(true);
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${backendBaseUrl()}/api/health`,
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });
@@ -72,8 +102,9 @@ describe("parseSseBlock", () => {
 
 describe("connectTasksStream", () => {
   function fakeSocketFactory(captured: BackendSocketLike[]) {
-    return (url: string): BackendSocketLike => {
+    return (url: string, protocols?: string[]): BackendSocketLike => {
       expect(url).toContain("/ws/tasks");
+      expect(protocols).toEqual(expect.arrayContaining(["cybersarah", "auth.test-session-token"]));
       const socket: BackendSocketLike = {
         send: vi.fn(),
         close: vi.fn(() => socket.onclose?.()),
@@ -85,26 +116,30 @@ describe("connectTasksStream", () => {
     };
   }
 
-  it("reicht Events an onEvent weiter", () => {
+  it("reicht Events an onEvent weiter", async () => {
     const sockets: BackendSocketLike[] = [];
     const seen: string[] = [];
     const handle = connectTasksStream(
       (event) => seen.push(event.type),
       fakeSocketFactory(sockets),
       () => 1,
+      async () => "test-session-token",
     );
+    await new Promise((resolve) => setTimeout(resolve, 0));
     sockets[0].onmessage('{"type":"log.appended","data":{}}');
     expect(seen).toEqual(["log.appended"]);
     handle.close();
   });
 
-  it("ignoriert unguelige Nachrichten und reconnectet nach close", () => {
+  it("ignoriert unguelige Nachrichten und reconnectet nach close", async () => {
     const sockets: BackendSocketLike[] = [];
     const handle = connectTasksStream(
       () => {},
       fakeSocketFactory(sockets),
       () => 1,
+      async () => "test-session-token",
     );
+    await new Promise((resolve) => setTimeout(resolve, 0));
     sockets[0].onmessage("müll");
     expect(sockets).toHaveLength(1);
     sockets[0].onclose();
@@ -118,13 +153,15 @@ describe("connectTasksStream", () => {
     });
   });
 
-  it("close() verhindert weitere Reconnects", () => {
+  it("close() verhindert weitere Reconnects", async () => {
     const sockets: BackendSocketLike[] = [];
     const handle = connectTasksStream(
       () => {},
       fakeSocketFactory(sockets),
       () => 1,
+      async () => "test-session-token",
     );
+    await new Promise((resolve) => setTimeout(resolve, 0));
     handle.close();
     sockets[0].onclose();
     return new Promise((resolve) => {
@@ -176,5 +213,24 @@ describe("streamChat", () => {
     });
     expect(errors).toEqual(["Backend 503"]);
     vi.unstubAllGlobals();
+  });
+});
+
+describe("Backend-Session-Auth", () => {
+  it("sendet den vorhandenen Owner-Session-Token als Bearer-Header", async () => {
+    const restore = setBackendSessionTokenProvider(async () => "test-session-token");
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => [] });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await expect(listTasks()).resolves.toEqual([]);
+      expect(fetchMock.mock.calls[0][1]).toEqual(
+        expect.objectContaining({
+          headers: expect.objectContaining({ Authorization: "Bearer test-session-token" }),
+        }),
+      );
+    } finally {
+      restore();
+      vi.unstubAllGlobals();
+    }
   });
 });

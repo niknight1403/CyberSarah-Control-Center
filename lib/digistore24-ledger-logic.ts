@@ -47,6 +47,15 @@ export function ledgerOrderKey(source: "api" | "ipn", identity: string, kind: D2
   return `d24:${source}:${kind}:${digest}`;
 }
 
+/** Stable provider identity for a refund; Digistore24 documents transaction_id as unique per transaction. */
+export function ipnRefundIdentity(fields: Record<string, string>): string | null {
+  for (const key of ["transaction_id", "event_id", "refund_id", "refund_transaction_id"]) {
+    const value = fields[key]?.trim();
+    if (value && value.toLowerCase() !== "unknown") return `${key}:${value}`;
+  }
+  return null;
+}
+
 export function parseCommissionDate(value: unknown, fallback: Date): Date {
   if (typeof value !== "string" || !value.trim()) return fallback;
   const raw = value.trim();
@@ -90,7 +99,7 @@ export function minimalCommissionPayload(record: D24Record): D24Record {
 }
 
 export function minimalIpnPayload(fields: Record<string, string>): D24Record {
-  const allowed = ["order_id","order","event","status","sale_status","product_id","product_name","currency","amount","gross_amount","commission","net_amount"];
+  const allowed = ["order_id","order","event","transaction_id","event_id","refund_id","refund_transaction_id","status","sale_status","product_id","product_name","currency","amount","gross_amount","commission","net_amount"];
   const record: D24Record = {};
   for (const key of allowed) if (fields[key] != null) record[key] = fields[key].slice(0,300);
   return record;
